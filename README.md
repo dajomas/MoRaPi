@@ -77,6 +77,7 @@ While `model_track.py -f web` is running, scripts can be started from outside. P
 ./morapi_cli.py run --text "1 run_for 0.5 f 10; 2 point_toggle 0"
 ./morapi_cli.py run demo --wait             # wait for it to finish, exit code 1 if it failed
 ./morapi_cli.py stop                        # cancel programs and slow down to a stop
+./morapi_cli.py stop --after-step           # finish the current step first, then stop
 ./morapi_cli.py estop                       # emergency stop
 ./morapi_cli.py status
 ./morapi_cli.py scripts                     # list scripts on the Pi
@@ -99,7 +100,7 @@ All endpoints are under `/api/`. When a token is set, send `Authorization: Beare
 | GET / PUT | `/api/scripts/<name>` | Read or save a script (JSON `{"script": "..."}` or plain text) |
 | POST | `/api/scripts/<name>/run` | Run a saved script, returns `{"job": id}` |
 | POST | `/api/script` | Run script text (JSON `{"script": "..."}` or plain text) |
-| POST | `/api/stop` | Cancel running and queued programs, slow down to a stop |
+| POST | `/api/stop` | Cancel running and queued programs, slow down to a stop. With `{"after_step": true}` the current step finishes first |
 | POST | `/api/estop` | Emergency stop |
 | POST | `/api/speed`, `/api/track`, `/api/point` | Throttle, switch track, set or toggle a point |
 
@@ -110,7 +111,7 @@ For example: `curl -X POST -H "Authorization: Bearer secret" http://pi:5000/api/
 `paho-mqtt` is in `requirements.txt`. Start with `--mqtt-host <broker>` (plus `--mqtt-username`, `--mqtt-password` or `MORAPI_MQTT_PASSWORD`, `--mqtt-port`, `--mqtt-tls` if needed). MoRaPi then shows up in Home Assistant by itself through MQTT discovery, as a device named "MoRaPi <track name>" with:
 
 * a **Script** dropdown and a **Run script** button,
-* **Stop** and **Emergency stop** buttons,
+* **Stop**, **Stop after step** and **Emergency stop** buttons,
 * a **Speed** slider and a switch per **point**,
 * **Direction**, **Active track**, **Running** and **Busy** sensors.
 
@@ -120,6 +121,7 @@ The topics live under `morapi/<track name>/` (change the prefix with `--mqtt-pre
 |---|---|
 | `.../run` | a script name, or script text |
 | `.../stop`, `.../estop` | anything |
+| `.../finish` | anything: finish the current step, then stop |
 | `.../speed/set` | 0–100 |
 | `.../point/<n>/set` | `ON`, `OFF` or `TOGGLE` |
 | `.../state` | JSON state (retained) |
