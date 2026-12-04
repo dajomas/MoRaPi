@@ -73,6 +73,7 @@ COMMANDS = {
     'off':             Command([], lambda t, a: t.off()),
     'stop':            Command([], lambda t, a: t.stop()),
     'force_stop':      Command([], lambda t, a: t.stop(t.FORCE_STOP)),
+    'stop_all':        Command([], lambda t, a: t.stop_tracks()),
     'add_track':       Command([_opt('FORWARD PIN', _non_negative_int), _opt('REVERSE PIN', _non_negative_int),
                                 _opt('ENABLE PIN', _non_negative_int, False, None)],
                                lambda t, a: t.add_track(*a) is not None),
@@ -81,7 +82,7 @@ COMMANDS = {
 }
 
 # Commands that move a train or wait (anything a UI should not block on)
-MOTION_COMMANDS = {'set_speed', 'run_for', 'run_until', 'pause', 'wait_for_sensor', 'stop'}
+MOTION_COMMANDS = {'set_speed', 'run_for', 'run_until', 'pause', 'wait_for_sensor', 'stop', 'stop_all'}
 
 
 def usage(name):

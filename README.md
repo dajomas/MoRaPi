@@ -100,7 +100,7 @@ All endpoints are under `/api/`. When a token is set, send `Authorization: Beare
 | GET / PUT | `/api/scripts/<name>` | Read or save a script (JSON `{"script": "..."}` or plain text) |
 | POST | `/api/scripts/<name>/run` | Run a saved script, returns `{"job": id}` |
 | POST | `/api/script` | Run script text (JSON `{"script": "..."}` or plain text) |
-| POST | `/api/stop` | Cancel running and queued programs, slow down to a stop. With `{"after_step": true}` the current step finishes first |
+| POST | `/api/stop` | Cancel running and queued programs and slow every track the program used down to a stop. With `{"after_step": true}` the current step finishes first |
 | POST | `/api/estop` | Emergency stop |
 | POST | `/api/speed`, `/api/track`, `/api/point` | Throttle, switch track, set or toggle a point |
 

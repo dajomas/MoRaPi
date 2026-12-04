@@ -129,6 +129,29 @@ class TrackController(object):
         label = label or ('script %s' % name if name else 'script (%d commands)' % len(cmd_list))
         return self.submit(cmd_list, label, script=text, name=name)
 
+    def _submit_call(self, label, fn):
+        """Queue a Python callable as a job (for internal commands like stopping several tracks)."""
+        with self._cond:
+            self._job_seq += 1
+            job_id = self._job_seq
+            self._queued += 1
+        self._queue.put((job_id, label, fn, None, None))
+        self.notify()
+        return [], job_id
+
+    def _program_tracks(self):
+        """Tracks the running program uses (active track at its start plus every set_track),
+        or the active track when nothing runs."""
+        with self._cond:
+            busy = self._busy
+        if busy and busy.get('tracks') is not None:
+            return sorted(busy['tracks'] | {self.track.active_track})
+        return [self.track.active_track]
+
+    def _stop_tracks(self, tracks):
+        label = 'stop track%s %s' % ('s' if len(tracks) > 1 else '', ', '.join(map(str, tracks)))
+        return self._submit_call(label, lambda: self.track.stop_tracks(tracks))
+
     def _drop_queued(self):
         dropped = 0
         while True:
@@ -143,18 +166,20 @@ class TrackController(object):
 
     def stop(self):
         """Cancel the running program and anything queued, then slow down to a stop."""
+        tracks = self._program_tracks()
         dropped = self._drop_queued()
         self.track.cancel()
         self.log('Stop requested' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
-        return self.submit([[0, 'stop']], 'stop')
+        return self._stop_tracks(tracks)
 
     def stop_after_step(self):
         """Let the running program finish its current step, skip the rest and anything
         queued, then slow down to a stop."""
+        tracks = self._program_tracks()
         dropped = self._drop_queued()
         self._runner.finish_current_step()
         self.log('Stopping after the current step' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
-        return self.submit([[0, 'stop']], 'stop')
+        return self._stop_tracks(tracks)
 
     def emergency_stop(self):
         dropped = self._drop_queued()
@@ -167,11 +192,14 @@ class TrackController(object):
             with self._cond:
                 self._queued = max(0, self._queued - 1)
                 self._busy = {'id': job_id, 'label': label, 'started': time.time(),
-                              'script': script, 'name': name}
+                              'script': script, 'name': name, 'tracks': self._tracks_of(cmd_list)}
             self.notify()
             ok = False
             try:
-                ok = bool(self._runner.process_commands(self.track, cmd_list, self.debug))
+                if callable(cmd_list):
+                    ok = bool(cmd_list())
+                else:
+                    ok = bool(self._runner.process_commands(self.track, cmd_list, self.debug))
             except Exception as err:  # keep the worker alive whatever happens
                 self.log('Error while running %s: %r' % (label, err))
             finally:
@@ -180,6 +208,21 @@ class TrackController(object):
                     self._last_job = {'id': job_id, 'label': label, 'ok': ok, 'finished': time.time(),
                                       'script': script, 'name': name}
                 self.notify()
+
+    def _tracks_of(self, cmd_list):
+        """Track numbers a program can drive: the active one plus every set_track target."""
+        if callable(cmd_list):
+            return None
+        tracks = {self.track.active_track}
+        for cmd in cmd_list:
+            if len(cmd) > 2 and str(cmd[1]) == 'set_track':
+                try:
+                    nr = int(cmd[2])
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= nr < len(self.track.tracks):
+                    tracks.add(nr)
+        return tracks
 
     # ---- named scripts ---------------------------------------------------
     def _script_path(self, name):
@@ -256,7 +299,7 @@ class TrackController(object):
             'points': [{'index': i, 'pin': p.get('GPIO'), 'status': p.get('status'), 'type': p.get('type')}
                        for i, p in enumerate(points)],
             'busy': busy['label'] if busy else None,
-            'job': busy,
+            'job': dict(busy, tracks=sorted(busy['tracks'])) if busy and busy.get('tracks') is not None else busy,
             'queued': queued,
             'last_job': last_job,
             'aborted': bool(getattr(t, 'aborted', False)),
