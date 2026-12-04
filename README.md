@@ -28,3 +28,20 @@ sudo systemctl enable pigpiod
 And that's it. Head over to the Wiki for detailed info on how to use MoRaPi
 
 Have Fun (And please leave me some feedback, I am really looking forward to it!)
+
+## Web dashboard
+
+Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.
+The dashboard shows every track, point and sensor live, has a throttle with acceleration ramps, an emergency stop (also `E` or `Esc`), a program runner for `.scr` scripts, and the same keyboard shortcuts as the curses UI (press `?` to see them).
+
+* `--web-port 8080` changes the port and `--web-host 127.0.0.1` keeps it local to the Pi. There is no login, so anyone on your network who can reach the port can drive the trains.
+* `--mock` uses simulated GPIO pins, so you can try the dashboard on any computer without a Pi or pigpiod. Sensors then get a "Pass" button that simulates a passing train.
+
+The frontend is a Vue 3 app in `frontend/`. The built files are committed in `static/`, so the Pi only needs Python and Flask. To change the UI you need Node.js:
+
+```bash
+cd frontend
+npm install
+npm run dev     # live-reloading UI at http://localhost:5173/static/, talks to a running `model_track.py -f web`
+npm run build   # writes the production build to ../static
+```
