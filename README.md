@@ -91,7 +91,7 @@ For example: `curl -X POST -H "Authorization: Bearer secret" http://pi:5000/api/
 
 ### MQTT and Home Assistant
 
-Install `paho-mqtt` (`pip install paho-mqtt`) and start with `--mqtt-host <broker>` (plus `--mqtt-username`, `--mqtt-password` or `MORAPI_MQTT_PASSWORD`, `--mqtt-port`, `--mqtt-tls` if needed). MoRaPi then shows up in Home Assistant by itself through MQTT discovery, as a device named "MoRaPi <track name>" with:
+`paho-mqtt` is in `requirements.txt`. Start with `--mqtt-host <broker>` (plus `--mqtt-username`, `--mqtt-password` or `MORAPI_MQTT_PASSWORD`, `--mqtt-port`, `--mqtt-tls` if needed). MoRaPi then shows up in Home Assistant by itself through MQTT discovery, as a device named "MoRaPi <track name>" with:
 
 * a **Script** dropdown and a **Run script** button,
 * **Stop** and **Emergency stop** buttons,
