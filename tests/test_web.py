@@ -103,3 +103,26 @@ def test_daemon_only_with_web(capsys):
 def test_stop_daemon_when_not_running(tmp_path):
     import daemon
     assert daemon.stop_daemon(str(tmp_path / 'none.pid')) == 1
+
+
+def test_save_and_load_config(tmp_path):
+    import model_track
+    from config import load_config
+    path = tmp_path / 'layout.yml'
+    assert model_track.main(['--preset', '0', '-s', '16', '-p', '20', '--name', 'Shed',
+                             '--web-port', '8080', '--save-config', str(path)]) == 0
+    cfg = load_config(str(path), required=True)
+    assert cfg['name'] == 'Shed' and cfg['tracks'] == [[27, 22, 17]]
+    assert cfg['sensor_pins'] == [16] and cfg['point_pins'] == [20] and cfg['web_port'] == 8080
+    assert 'mqtt_port' not in path.read_text()
+    # --config reads it back; a second save keeps the same layout
+    again = tmp_path / 'again.yml'
+    assert model_track.main(['-c', str(path), '--api-token', 'x', '--save-config', str(again)]) == 0
+    assert load_config(str(again))['tracks'] == [[27, 22, 17]]
+    assert (again.stat().st_mode & 0o777) == 0o600
+
+
+def test_missing_named_config(tmp_path, capsys):
+    import model_track
+    assert model_track.main(['-c', str(tmp_path / 'nope.yml')]) == 2
+    assert 'not found' in capsys.readouterr().err

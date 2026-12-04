@@ -29,6 +29,18 @@ And that's it. Head over to the Wiki for detailed info on how to use MoRaPi
 
 Have Fun (And please leave me some feedback, I am really looking forward to it!)
 
+## Configuration files
+
+Settings are read from `model_track.yml` in the current folder if it exists (see `model_track.example.yml`). Command line options override them.
+
+* `--config FILE` (or `-c FILE`) reads another file instead, e.g. `model_track.py -c shed.yml -f web`.
+* `--save-config FILE` saves the current settings to FILE and exits. That's the config file you started with plus any command line options, with presets and `--fwd/--rev/--enable` turned into the `tracks` list. One-shot options like `--speed` or `--script` are not saved. A file that contains an API token or MQTT password is made readable only by you.
+
+```bash
+python3 model_track.py --preset 0 --preset 1 -s 16 -p 20 --name "Main line" --save-config main.yml
+python3 model_track.py -c main.yml -f web --daemon
+```
+
 ## Web dashboard
 
 Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.

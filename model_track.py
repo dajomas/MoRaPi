@@ -7,8 +7,10 @@ import sys
 import textwrap
 
 import daemon
-from config import ConfigError, build_track, load_config, make_mock_factory
-from defaults import help_text, parse_direction, presets
+import yaml
+
+from config import SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory, save_config
+from defaults import config_file_name, help_text, parse_direction, presets
 from run import parse_script, run_track
 
 
@@ -33,6 +35,8 @@ def process_args(dargs, argv=None):
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog=textwrap.dedent(help_text))
 
+    parser.add_argument('-c', '--config', dest='config', metavar='FILE', help=f'Read settings from this YAML file instead of {config_file_name} (see model_track.example.yml)')
+    parser.add_argument('--save-config', dest='save_config', metavar='FILE', help='Save the current settings (config file plus command line options) to FILE and exit')
     parser.add_argument('-v', '--v', '--verbose', dest='debug', action='count', default=dargs['debug'], help="increase verbosity, more v's is more output (default: 0)")
     parser.add_argument('--name', dest='name', type=str, default=dargs['name'], help='Name of the track (default: track)')
 
@@ -161,8 +165,12 @@ def run_function(args, t, mock_factory):
 
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format='%(message)s')
+    # --config has to be known before the other options, whose defaults come from that file
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument('-c', '--config', dest='config')
+    config_path = pre.parse_known_args(argv)[0].config
     try:
-        config = load_config()
+        config = load_config(config_path, required=True) if config_path else load_config()
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -191,6 +199,17 @@ def main(argv=None):
             print(f'Unknown preset {preset}, use --list-presets', file=sys.stderr)
             return 2
         args.tracks.append(presets[preset][1:])
+
+    if args.save_config:
+        try:
+            saved = save_config(args.save_config, args)
+        except (OSError, yaml.YAMLError) as exc:
+            print(f'Unable to save {args.save_config}: {exc}', file=sys.stderr)
+            return 1
+        print(f'Saved {len(saved)} settings to {args.save_config}. Use it with: model_track.py --config {args.save_config}')
+        if any(k in saved for k in SECRET_SETTINGS):
+            print('The file contains a password or API token and is only readable by you.')
+        return 0
 
     if args.debug > 1:
         print(args)

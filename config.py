@@ -1,6 +1,7 @@
 """Loading model_track.yml and building a Track from the settings."""
 import copy
 import logging
+import os
 
 import yaml
 
@@ -14,10 +15,10 @@ class ConfigError(Exception):
     pass
 
 
-def load_config(path=config_file_name):
+def load_config(path=config_file_name, required=False):
     """Return the default settings updated with the ``model_track:`` section of the YAML file.
 
-    A missing file means defaults. A file that cannot be parsed raises ConfigError,
+    A missing file means defaults, unless required (a file named with --config). A file that cannot be parsed raises ConfigError,
     so a typo never silently runs the layout with the wrong pins.
     """
     config = copy.deepcopy(default_args)
@@ -25,6 +26,8 @@ def load_config(path=config_file_name):
         with open(path, 'r') as config_file:
             content = yaml.safe_load(config_file) or {}
     except FileNotFoundError:
+        if required:
+            raise ConfigError(f'Config file {path} not found') from None
         log.info('No config file %s found, using default values.', path)
         return config
     except (OSError, yaml.YAMLError) as exc:
@@ -39,6 +42,65 @@ def load_config(path=config_file_name):
             continue
         config[key] = value
     return config
+
+
+# Settings that describe the layout and how MoRaPi runs; one-shot options such as
+# --speed, --script or --daemon are not saved.
+SAVED_SETTINGS = [
+    'name', 'host', 'port', 'pin_factories', 'steps', 'ctime', 'max_speed',
+    'tracks', 'sensor_pins', 'sensor_bounce_time', 'sensor_holdoff', 'sensor_timeout',
+    'point_pins', 'servos', 'debug',
+    'web_host', 'web_port', 'scripts_dir', 'api_token', 'log_file', 'pid_file',
+    'mqtt_host', 'mqtt_port', 'mqtt_username', 'mqtt_password', 'mqtt_prefix',
+    'mqtt_discovery_prefix', 'mqtt_tls',
+]
+SECRET_SETTINGS = ('api_token', 'mqtt_password')
+
+
+def resolved_tracks(settings):
+    """The track list as Track() will use it: --fwd/--rev/--enable become one track."""
+    if settings.get('tracks'):
+        return [list(t) for t in settings['tracks']]
+    track = [settings['pin_fwd'], settings['pin_rev']]
+    if settings.get('pin_enable') is not None:
+        track.append(settings['pin_enable'])
+    return [track]
+
+
+def save_config(path, settings):
+    """Write the settings (dict or argparse Namespace) as a config file that load_config() reads back.
+
+    Settings that equal the defaults and are empty are left out, to keep the file short.
+    Returns the list of keys written.
+    """
+    if not isinstance(settings, dict):
+        settings = vars(settings)
+    section = {}
+    for key in SAVED_SETTINGS:
+        value = resolved_tracks(settings) if key == 'tracks' else settings.get(key, default_args.get(key))
+        if value is None or value == [] or value == {}:
+            continue
+        if key == 'debug' and not value:
+            continue
+        if key.startswith('mqtt_') and not settings.get('mqtt_host'):
+            continue    # MQTT is off: its settings would only be noise
+        if key == 'pin_factories':
+            # Only host/port can be saved, not live factory objects
+            value = {name: {k: v for k, v in (item or {}).items() if k in ('host', 'port')}
+                     for name, item in value.items()}
+        if isinstance(value, tuple):
+            value = list(value)
+        section[key] = value
+    header = ('# MoRaPi configuration, saved with model_track.py --save-config.\n'
+              '# Load it with: model_track.py --config %s\n' % os.path.basename(path))
+    text = header + yaml.safe_dump({script_name: section}, default_flow_style=None, sort_keys=False)
+    has_secrets = any(section.get(k) for k in SECRET_SETTINGS)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if has_secrets else 0o644)
+    with os.fdopen(fd, 'w') as f:
+        f.write(text)
+    if has_secrets:
+        os.chmod(path, 0o600)   # also when the file already existed
+    return list(section)
 
 
 def make_mock_factory():
