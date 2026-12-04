@@ -90,7 +90,7 @@ def create_app(controller, api_token=None):
             version = -1
             last_state = None
             last_sent = 0
-            while True:
+            while not ctl.closed:
                 version = ctl.wait(version, timeout=0.5)
                 state = ctl.snapshot()
                 logs = ctl.logs_since(log_seq)
@@ -240,6 +240,7 @@ def serve(track, host='0.0.0.0', port=5000, debug=0, mock_factory=None,
         # Never enable Flask's debugger here: it allows remote code execution.
         app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)
     finally:
+        controller.close()      # first: stop live updates from reading pins that are about to go
         if bridge:
             bridge.stop()
         track.abort()
