@@ -1,12 +1,20 @@
 <script setup>
-import { ref } from 'vue'
-import { api, store } from '../morapi'
+import { ref, watch } from 'vue'
+import { api, store, notify, loadScripts } from '../morapi'
 
 const script = ref(localStorage.getItem('morapi.script') || '')
+const name = ref(localStorage.getItem('morapi.scriptName') || '')
+const selected = ref('')
 const errors = ref([])
 const help = ref('')
 const showHelp = ref(false)
 const fileInput = ref(null)
+
+watch(() => store.scripts, (list) => {
+  if (!list.includes(selected.value)) selected.value = list[0] || ''
+}, { immediate: true })
+watch(script, (v) => localStorage.setItem('morapi.script', v))
+watch(name, (v) => localStorage.setItem('morapi.scriptName', v))
 
 const example = `# order command options...
 1 set_speed 0.5 forward
@@ -15,12 +23,35 @@ const example = `# order command options...
 4 run_for 0.6 reverse 5
 5 stop`
 
-async function run() {
-  localStorage.setItem('morapi.script', script.value)
+function started(what) { notify(`${what} started`, 'info') }
+
+async function runSelected() {
+  if (!selected.value) return
+  const res = await api.runScript(selected.value)
+  if (res.ok) started(selected.value)
+}
+
+async function openSelected() {
+  if (!selected.value) return
+  const res = await api.readScript(selected.value)
+  if (res.ok) { script.value = res.script; name.value = res.name; errors.value = [] }
+}
+
+async function runEditor() {
   errors.value = []
   const res = await api.script(script.value)
   if (!res.ok) errors.value = res.errors || []
-  else { store.toast = { text: 'Script started', kind: 'info' }; setTimeout(() => { store.toast = null }, 2000) }
+  else started('Script')
+}
+
+async function saveToPi() {
+  errors.value = []
+  const res = await api.saveScript(name.value.trim(), script.value)
+  if (!res.ok) { errors.value = res.errors || []; return }
+  name.value = res.name
+  await loadScripts()
+  selected.value = res.name
+  notify(`Saved ${res.name} on the Pi`, 'info')
 }
 
 async function toggleHelp() {
@@ -31,15 +62,15 @@ async function toggleHelp() {
 function load(ev) {
   const f = ev.target.files[0]
   if (!f) return
-  f.text().then((t) => { script.value = t })
+  f.text().then((t) => { script.value = t; name.value = f.name.replace(/\.scr$/, '') })
   ev.target.value = ''
 }
 
-function save() {
+function download() {
   const blob = new Blob([script.value.endsWith('\n') ? script.value : script.value + '\n'], { type: 'text/plain' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'program.scr'
+  a.download = (name.value.trim() || 'program') + '.scr'
   a.click()
   URL.revokeObjectURL(a.href)
 }
@@ -48,32 +79,54 @@ function save() {
 <template>
   <section class="card script">
     <h2>
-      Program <span class="spacer"></span>
+      Programs <span class="spacer"></span>
       <button class="ghost small" @click="toggleHelp">{{ showHelp ? 'Hide help' : 'Help' }}</button>
     </h2>
+
+    <div class="saved">
+      <select v-model="selected" :disabled="!store.scripts.length" aria-label="Saved scripts">
+        <option v-if="!store.scripts.length" value="">No scripts saved on the Pi yet</option>
+        <option v-for="s in store.scripts" :key="s" :value="s">{{ s }}</option>
+      </select>
+      <button class="primary" :disabled="!selected" @click="runSelected">▶ Run</button>
+      <button :disabled="!selected" title="Open in the editor" @click="openSelected">Open</button>
+    </div>
+
     <pre v-if="showHelp" class="help mono">{{ help || 'Loading…' }}</pre>
     <textarea v-model="script" class="mono" spellcheck="false" :placeholder="example" rows="8"></textarea>
     <ul v-if="errors.length" class="errors">
-      <li v-for="(e, i) in errors" :key="i">Line {{ e }}</li>
+      <li v-for="(e, i) in errors" :key="i">{{ /^\d+:/.test(e) ? 'Line ' + e : e }}</li>
     </ul>
     <div class="row">
-      <button class="primary" :disabled="!script.trim()" @click="run">▶ Run</button>
-      <button @click="fileInput.click()">Load .scr</button>
-      <button :disabled="!script.trim()" @click="save">Save</button>
+      <button class="primary" :disabled="!script.trim()" @click="runEditor">▶ Run editor</button>
+      <input v-model="name" class="name mono" placeholder="name" aria-label="Script name" />
+      <button :disabled="!script.trim() || !name.trim()" title="Save in the scripts folder on the Pi" @click="saveToPi">Save to Pi</button>
+      <span class="spacer"></span>
+      <button class="ghost small" title="Load a .scr file from this computer" @click="fileInput.click()">Import</button>
+      <button class="ghost small" :disabled="!script.trim()" title="Download as .scr" @click="download">Export</button>
       <input ref="fileInput" type="file" accept=".scr,.txt,text/plain" hidden @change="load" />
     </div>
-    <p class="muted hint">Runs after anything already queued. The emergency stop also cancels a running program.</p>
+    <p class="muted hint">Programs run after anything already queued. Stop cancels them and slows down, the emergency stop cuts power at once.
+      Saved scripts can also be started with <span class="mono">morapi_cli.py run &lt;name&gt;</span> or over MQTT.</p>
   </section>
 </template>
 
 <style scoped>
 .script { display: flex; flex-direction: column; gap: .7rem; }
+.saved { display: flex; gap: .5rem; }
+select, .name {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 10px; padding: .5rem .7rem; min-width: 0;
+}
+select { flex: 1; }
+.name { width: 8.5rem; font-size: .85rem; }
+select:focus, .name:focus, textarea:focus { outline: none; border-color: var(--info); }
 textarea {
   width: 100%; resize: vertical; min-height: 9rem; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); border-radius: 10px; padding: .7rem; font-size: .85rem; line-height: 1.5;
 }
-textarea:focus { outline: none; border-color: var(--info); }
-.row { display: flex; gap: .5rem; flex-wrap: wrap; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.spacer { flex: 1; }
 .errors { margin: 0; padding: .6rem .8rem .6rem 1.8rem; border-radius: 10px; background: rgba(229, 72, 77, .1); border: 1px solid rgba(229, 72, 77, .4); font-size: .85rem; }
 .help { max-height: 16rem; overflow: auto; font-size: .75rem; background: var(--bg); padding: .7rem; border-radius: 10px; margin: 0; }
 .hint { font-size: .78rem; margin: 0; }

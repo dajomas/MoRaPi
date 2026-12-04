@@ -1,0 +1,7 @@
+# Example script: run it from the dashboard, `morapi_cli.py run demo` or MQTT.
+# <ORDER> <COMMAND> <OPTIONS...>  (see `model_track.py --help`)
+1 set_speed 0.5 forward
+2 pause 5
+3 set_speed 0.3 reverse
+4 pause 5
+5 stop

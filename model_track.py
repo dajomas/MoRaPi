@@ -2,6 +2,7 @@
 """MoRaPi command line entry point."""
 import argparse
 import logging
+import os
 import sys
 import textwrap
 
@@ -65,6 +66,15 @@ def process_args(dargs, argv=None):
 
     parser.add_argument('--web-host', dest='web_host', type=str, default=dargs['web_host'], help=f"Address the web dashboard listens on (default: {dargs['web_host']})")
     parser.add_argument('--web-port', dest='web_port', type=int, default=dargs['web_port'], help=f"Port of the web dashboard (default: {dargs['web_port']})")
+    parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
+    parser.add_argument('--api-token', dest='api_token', type=str, default=dargs['api_token'], help='Require this token for the web API (also read from the MORAPI_API_TOKEN environment variable)')
+    parser.add_argument('--mqtt-host', dest='mqtt_host', type=str, default=dargs['mqtt_host'], help='MQTT broker to connect to with --function web (enables MQTT and Home Assistant discovery)')
+    parser.add_argument('--mqtt-port', dest='mqtt_port', type=int, default=dargs['mqtt_port'], help=f"MQTT broker port (default: {dargs['mqtt_port']})")
+    parser.add_argument('--mqtt-username', dest='mqtt_username', type=str, default=dargs['mqtt_username'], help='MQTT username')
+    parser.add_argument('--mqtt-password', dest='mqtt_password', type=str, default=dargs['mqtt_password'], help='MQTT password (also read from the MORAPI_MQTT_PASSWORD environment variable)')
+    parser.add_argument('--mqtt-prefix', dest='mqtt_prefix', type=str, default=dargs['mqtt_prefix'], help=f"Base MQTT topic (default: {dargs['mqtt_prefix']})")
+    parser.add_argument('--mqtt-discovery-prefix', dest='mqtt_discovery_prefix', type=str, default=dargs['mqtt_discovery_prefix'], help=f"Home Assistant discovery prefix, empty to disable discovery (default: {dargs['mqtt_discovery_prefix']})")
+    parser.add_argument('--mqtt-tls', dest='mqtt_tls', action='store_true', default=dargs['mqtt_tls'], help='Use TLS for the MQTT connection')
 
     args = parser.parse_args(argv)
     args.parser = parser
@@ -130,7 +140,17 @@ def run_function(args, t, mock_factory):
     elif args.function == 'web':
         print('Starting web dashboard...')
         from web_track import serve     # lazy import: Flask is only needed for the web UI
-        serve(t, host=args.web_host, port=args.web_port, debug=debug, mock_factory=mock_factory)
+        mqtt = None
+        if args.mqtt_host:
+            mqtt = {'host': args.mqtt_host, 'port': args.mqtt_port,
+                    'username': args.mqtt_username,
+                    'password': args.mqtt_password or os.environ.get('MORAPI_MQTT_PASSWORD'),
+                    'prefix': args.mqtt_prefix, 'discovery_prefix': args.mqtt_discovery_prefix,
+                    'tls': args.mqtt_tls}
+        serve(t, host=args.web_host, port=args.web_port, debug=debug, mock_factory=mock_factory,
+              scripts_dir=args.scripts_dir,
+              api_token=args.api_token or os.environ.get('MORAPI_API_TOKEN'),
+              mqtt=mqtt)
     return 0
 
 

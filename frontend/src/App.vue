@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
-import { store, connect, api } from './morapi'
+import { store, connect, api, setToken } from './morapi'
 import { setSpeed, toggleDirection, stop, emergencyStop } from './throttle'
 import Throttle from './components/Throttle.vue'
 import TrackList from './components/TrackList.vue'
@@ -10,6 +10,7 @@ import ScriptRunner from './components/ScriptRunner.vue'
 import LogPanel from './components/LogPanel.vue'
 
 const showKeys = ref(false)
+const tokenInput = ref('')
 const pendingKey = ref(null) // 'p' waits for a point number, like the curses UI
 const s = computed(() => store.state)
 
@@ -83,6 +84,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <LogPanel class="a-log" />
   </main>
 
+  <div v-if="store.needToken" class="overlay">
+    <form class="card login" @submit.prevent="setToken(tokenInput.trim()); tokenInput = ''">
+      <h2>API token needed</h2>
+      <p class="muted">This MoRaPi was started with an API token. Enter it to use the dashboard. It's saved in this browser.</p>
+      <input v-model="tokenInput" type="password" autocomplete="current-password" placeholder="Token" autofocus />
+      <button class="primary" :disabled="!tokenInput.trim()">Connect</button>
+    </form>
+  </div>
+
   <transition name="fade">
     <div v-if="store.toast" class="toast" :class="store.toast.kind" @click="store.toast = null">{{ store.toast.text }}</div>
   </transition>
@@ -144,6 +154,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   .top { padding: .6rem .8rem; gap: .6rem; }
   .sub, .status button { display: none; }
 }
+.overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(5, 8, 12, .75); backdrop-filter: blur(4px); }
+.login { width: min(92vw, 24rem); display: flex; flex-direction: column; gap: .8rem; }
+.login p { margin: 0; font-size: .9rem; }
+.login input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: .6rem .8rem; }
+.login input:focus { outline: none; border-color: var(--info); }
 .toast {
   position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 20;
   max-width: min(90vw, 36rem); padding: .75rem 1.1rem; border-radius: 12px; white-space: pre-line;

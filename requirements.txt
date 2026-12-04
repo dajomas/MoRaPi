@@ -3,3 +3,6 @@ pigpio
 pyyaml
 tendo
 flask
+
+# Optional: MQTT / Home Assistant (model_track.py --mqtt-host)
+# paho-mqtt

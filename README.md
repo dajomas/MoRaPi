@@ -34,7 +34,8 @@ Have Fun (And please leave me some feedback, I am really looking forward to it!)
 Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.
 The dashboard shows every track, point and sensor live, has a throttle with acceleration ramps, an emergency stop (also `E` or `Esc`), a program runner for `.scr` scripts, and the same keyboard shortcuts as the curses UI (press `?` to see them).
 
-* `--web-port 8080` changes the port and `--web-host 127.0.0.1` keeps it local to the Pi. There is no login, so anyone on your network who can reach the port can drive the trains.
+* `--web-port 8080` changes the port and `--web-host 127.0.0.1` keeps it local to the Pi.
+* `--api-token <secret>` (or `api_token:` in the config, or the `MORAPI_API_TOKEN` environment variable) makes every API call need that token. The dashboard asks for it once. Without a token, anyone on your network who can reach the port can drive the trains.
 * `--mock` uses simulated GPIO pins, so you can try the dashboard on any computer without a Pi or pigpiod. Sensors then get a "Pass" button that simulates a passing train.
 
 The frontend is a Vue 3 app in `frontend/`. The built files are committed in `static/`, so the Pi only needs Python and Flask. To change the UI you need Node.js:
@@ -45,3 +46,68 @@ npm install
 npm run dev     # live-reloading UI at http://localhost:5173/static/, talks to a running `model_track.py -f web`
 npm run build   # writes the production build to ../static
 ```
+
+## Running scripts from cron, the command line or Home Assistant
+
+While `model_track.py -f web` is running, scripts can be started from outside. Put `.scr` files in the `scripts/` folder (change it with `--scripts-dir`), or save them from the dashboard's Programs card with "Save to Pi".
+
+### Command line and cron
+
+`morapi_cli.py` only needs Python, so it also works from another machine:
+
+```bash
+./morapi_cli.py run demo                    # run scripts/demo.scr
+./morapi_cli.py run --file evening.scr      # send a local file
+./morapi_cli.py run --text "1 run_for 0.5 f 10; 2 point_toggle 0"
+./morapi_cli.py run demo --wait             # wait for it to finish, exit code 1 if it failed
+./morapi_cli.py stop                        # cancel programs and slow down to a stop
+./morapi_cli.py estop                       # emergency stop
+./morapi_cli.py status
+./morapi_cli.py scripts                     # list scripts on the Pi
+```
+
+Use `--url http://pi:5000` and `--token ...`, or set `MORAPI_URL` and `MORAPI_API_TOKEN`. Example crontab line, running the evening program at 19:00:
+
+```
+0 19 * * * MORAPI_API_TOKEN=secret /home/pi/MoRaPi/morapi_cli.py run evening
+```
+
+### HTTP API
+
+All endpoints are under `/api/`. When a token is set, send `Authorization: Bearer <token>`.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/state` | Speeds, points, sensors, running and last job |
+| GET | `/api/scripts` | List scripts |
+| GET / PUT | `/api/scripts/<name>` | Read or save a script (JSON `{"script": "..."}` or plain text) |
+| POST | `/api/scripts/<name>/run` | Run a saved script, returns `{"job": id}` |
+| POST | `/api/script` | Run script text (JSON `{"script": "..."}` or plain text) |
+| POST | `/api/stop` | Cancel running and queued programs, slow down to a stop |
+| POST | `/api/estop` | Emergency stop |
+| POST | `/api/speed`, `/api/track`, `/api/point` | Throttle, switch track, set or toggle a point |
+
+For example: `curl -X POST -H "Authorization: Bearer secret" http://pi:5000/api/scripts/demo/run`
+
+### MQTT and Home Assistant
+
+Install `paho-mqtt` (`pip install paho-mqtt`) and start with `--mqtt-host <broker>` (plus `--mqtt-username`, `--mqtt-password` or `MORAPI_MQTT_PASSWORD`, `--mqtt-port`, `--mqtt-tls` if needed). MoRaPi then shows up in Home Assistant by itself through MQTT discovery, as a device named "MoRaPi <track name>" with:
+
+* a **Script** dropdown and a **Run script** button,
+* **Stop** and **Emergency stop** buttons,
+* a **Speed** slider and a switch per **point**,
+* **Direction**, **Active track**, **Running** and **Busy** sensors.
+
+The topics live under `morapi/<track name>/` (change the prefix with `--mqtt-prefix`):
+
+| Topic | Payload |
+|---|---|
+| `.../run` | a script name, or script text |
+| `.../stop`, `.../estop` | anything |
+| `.../speed/set` | 0–100 |
+| `.../point/<n>/set` | `ON`, `OFF` or `TOGGLE` |
+| `.../state` | JSON state (retained) |
+| `.../result` | `{"ok": ..., "errors": [...]}` after each command |
+| `.../status` | `online` / `offline` |
+
+A Home Assistant automation can run a script with the `mqtt.publish` action, topic `morapi/track/run` and payload `evening`.

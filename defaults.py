@@ -128,4 +128,13 @@ default_args = {
     'web_host': '0.0.0.0',
     'web_port': 5000,
     'mock': False,
+    'scripts_dir': 'scripts',
+    'api_token': None,
+    'mqtt_host': None,
+    'mqtt_port': 1883,
+    'mqtt_username': None,
+    'mqtt_password': None,
+    'mqtt_prefix': 'morapi',
+    'mqtt_discovery_prefix': 'homeassistant',
+    'mqtt_tls': False,
 }
