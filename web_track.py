@@ -199,7 +199,7 @@ class TrackController(object):
             'direction_str': t.direction_str,
             'sensors': [{'index': i, 'pin': str(p), 'stats': sensor_stats.get(str(i))}
                         for i, p in enumerate(t.sensors)],
-            'points': [{'index': i, 'pin': p.get('GPIO'), 'status': p.get('status')}
+            'points': [{'index': i, 'pin': p.get('GPIO'), 'status': p.get('status'), 'type': p.get('type')}
                        for i, p in enumerate(points)],
             'busy': busy,
             'queued': queued,

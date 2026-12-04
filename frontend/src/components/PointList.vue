@@ -13,7 +13,7 @@ const points = computed(() => store.state.points || [])
       <li v-for="p in points" :key="p.index">
         <div>
           <div class="name">Point {{ p.index }}</div>
-          <div class="muted mono pin">GPIO{{ p.pin }}</div>
+          <div class="muted mono pin">GPIO{{ p.pin }}<template v-if="p.type"> · {{ p.type }}</template></div>
         </div>
         <button class="toggle" :class="{ on: p.status == 1 }" :aria-pressed="p.status == 1"
                 :title="`Toggle point ${p.index}`" @click="api.point(p.index)">
