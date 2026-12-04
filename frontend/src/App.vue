@@ -1,0 +1,155 @@
+<script setup>
+import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
+import { store, connect, api } from './morapi'
+import { setSpeed, toggleDirection, stop, emergencyStop } from './throttle'
+import Throttle from './components/Throttle.vue'
+import TrackList from './components/TrackList.vue'
+import PointList from './components/PointList.vue'
+import SensorList from './components/SensorList.vue'
+import ScriptRunner from './components/ScriptRunner.vue'
+import LogPanel from './components/LogPanel.vue'
+
+const showKeys = ref(false)
+const pendingKey = ref(null) // 'p' waits for a point number, like the curses UI
+const s = computed(() => store.state)
+
+function onKey(ev) {
+  const tag = ev.target.tagName
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return
+  if (ev.key === 'Escape') { emergencyStop(); return }
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return
+  const k = ev.key.toLowerCase()
+
+  if (pendingKey.value === 'p') {
+    pendingKey.value = null
+    if (/^[0-9]$/.test(k)) api.point(Number(k))
+    return
+  }
+  if (/^[0-9]$/.test(k)) setSpeed(k === '0' ? 1 : Number(k) / 10)
+  else if (k === 'd') toggleDirection()
+  else if (k === 's' || k === ' ') { ev.preventDefault(); stop() }
+  else if (k === 'e') emergencyStop()
+  else if (k === 't' && s.value.tracks.length > 1) api.track((s.value.active_track + 1) % s.value.tracks.length)
+  else if (k === 'p' && s.value.points.length) pendingKey.value = 'p'
+  else if (k === '?') showKeys.value = !showKeys.value
+}
+
+onMounted(() => { connect(); window.addEventListener('keydown', onKey) })
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+</script>
+
+<template>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">🚂</span>
+      <div>
+        <div class="title">MoRaPi</div>
+        <div class="sub muted">{{ s.name || 'track' }}<span v-if="s.mock"> · simulated GPIO</span></div>
+      </div>
+    </div>
+    <div class="status">
+      <span class="pill" :class="store.connected ? 'ok' : 'bad'">
+        <i></i>{{ store.connected ? 'Live' : 'Reconnecting…' }}
+      </span>
+      <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template></span>
+      <span v-if="pendingKey === 'p'" class="pill">Point number?</span>
+      <button class="ghost small" title="Keyboard shortcuts (?)" @click="showKeys = !showKeys">⌨</button>
+    </div>
+    <button class="estop" title="Emergency stop (E or Esc)" @click="emergencyStop">
+      <span>STOP</span><small>emergency</small>
+    </button>
+  </header>
+
+  <div v-if="showKeys" class="keys card">
+    <span><kbd>1</kbd>–<kbd>9</kbd> 10–90%</span>
+    <span><kbd>0</kbd> 100%</span>
+    <span><kbd>D</kbd> reverse direction</span>
+    <span><kbd>S</kbd>/<kbd>Space</kbd> stop</span>
+    <span><kbd>E</kbd>/<kbd>Esc</kbd> emergency stop</span>
+    <span><kbd>T</kbd> next track</span>
+    <span><kbd>P</kbd> then <kbd>0</kbd>–<kbd>9</kbd> toggle point</span>
+  </div>
+
+  <div v-if="store.connected && !s.ok" class="banner">
+    The track is not initialised. Check that pigpiod is running and the pins in your config are right, then restart MoRaPi.
+  </div>
+
+  <main class="grid">
+    <Throttle class="a-throttle" />
+    <TrackList class="a-tracks" />
+    <PointList class="a-points" />
+    <SensorList class="a-sensors" />
+    <ScriptRunner class="a-script" />
+    <LogPanel class="a-log" />
+  </main>
+
+  <transition name="fade">
+    <div v-if="store.toast" class="toast" :class="store.toast.kind" @click="store.toast = null">{{ store.toast.text }}</div>
+  </transition>
+</template>
+
+<style scoped>
+.top {
+  position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 1rem;
+  padding: .7rem 1.2rem; background: rgba(15, 20, 25, .88); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: .7rem; }
+.logo { font-size: 1.8rem; }
+.title { font-weight: 700; font-size: 1.15rem; letter-spacing: .02em; }
+.sub { font-size: .8rem; }
+.status { flex: 1; display: flex; gap: .5rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.pill {
+  display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; padding: .25rem .65rem;
+  border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap;
+  max-width: 22rem; overflow: hidden; text-overflow: ellipsis;
+}
+.pill i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); flex: none; }
+.pill.ok i { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.pill.bad i { background: var(--danger); }
+.pill.busy i { background: var(--info); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.estop {
+  background: var(--danger); border: none; color: #fff; border-radius: 12px; padding: .45rem 1.2rem;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.05;
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, .25), 0 4px 14px rgba(229, 72, 77, .35);
+}
+.estop:hover:not(:disabled) { background: #f05b60; }
+.estop span { font-weight: 800; font-size: 1.1rem; letter-spacing: .08em; }
+.estop small { font-size: .65rem; text-transform: uppercase; letter-spacing: .1em; opacity: .85; }
+.keys { margin: 1rem 1.2rem 0; display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: .85rem; }
+.banner {
+  margin: 1rem 1.2rem 0; padding: .8rem 1rem; border-radius: var(--radius);
+  background: rgba(229, 72, 77, .12); border: 1px solid rgba(229, 72, 77, .4);
+}
+.grid {
+  display: grid; gap: 1rem; padding: 1rem 1.2rem 2rem;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    "th th th th th tr tr tr tr tr tr tr"
+    "th th th th th po po po se se se se"
+    "sc sc sc sc sc lo lo lo lo lo lo lo";
+}
+.a-throttle { grid-area: th; }
+.a-tracks { grid-area: tr; }
+.a-points { grid-area: po; }
+.a-sensors { grid-area: se; }
+.a-script { grid-area: sc; }
+.a-log { grid-area: lo; }
+@media (max-width: 1100px) {
+  .grid { grid-template-areas: "th th th th th th tr tr tr tr tr tr" "po po po po po po se se se se se se" "sc sc sc sc sc sc lo lo lo lo lo lo"; }
+}
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; grid-template-areas: "th" "tr" "po" "se" "lo" "sc"; padding: .8rem; }
+  .top { padding: .6rem .8rem; gap: .6rem; }
+  .sub, .status button { display: none; }
+}
+.toast {
+  position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 20;
+  max-width: min(90vw, 36rem); padding: .75rem 1.1rem; border-radius: 12px; white-space: pre-line;
+  background: #3a1d20; border: 1px solid var(--danger); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); cursor: pointer;
+}
+.toast.info { background: #16283d; border-color: var(--info); }
+.fade-enter-active, .fade-leave-active { transition: opacity .2s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+</style>
