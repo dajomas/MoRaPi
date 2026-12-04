@@ -1,0 +1,323 @@
+"""Thread-safe control of a running Track, shared by the web dashboard and MQTT.
+
+All commands go through one worker thread, in order. Callers get a job id back
+and can follow it in snapshot()['last_job'] (useful for `morapi_cli.py --wait`).
+"""
+import os
+import queue
+import re
+import threading
+import time
+from collections import deque
+
+from run import parse_script, run_track
+from version import __version__, git_commit, ui_build
+
+SCRIPT_EXT = '.scr'
+_SCRIPT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+
+
+class ScriptError(Exception):
+    pass
+
+
+def _pin_of(device):
+    """'GPIO17' -> 17"""
+    try:
+        return int(str(device.pin)[4:])
+    except (ValueError, AttributeError):
+        return None
+
+
+class TrackController(object):
+
+    def __init__(self, track, debug=0, log_size=500, mock_factory=None, scripts_dir=None):
+        self.track = track
+        self.debug = debug
+        self.mock_factory = mock_factory
+        self.scripts_dir = os.path.abspath(scripts_dir) if scripts_dir else None
+        self.version = {'version': __version__, 'commit': git_commit(), 'ui': ui_build()}
+
+        self._cond = threading.Condition()
+        self._version = 0
+        self._log = deque(maxlen=log_size)
+        self._log_seq = 0
+        self._sensor_stats = {}
+        self._queue = queue.Queue()
+        self._busy = None
+        self._queued = 0
+        self._job_seq = 0
+        self._last_job = None
+
+        self._runner = run_track(debug)
+        self._validator = run_track(0)
+        self._validator.bind_debug(lambda msg: None)
+        self._runner.bind_debug(self.log)
+        track.bind_debug(self.log)
+        track.bind_sensors(self._on_sensor)
+        track.bind_speed(lambda *a: self.notify())
+        track.bind_track(lambda *a: self.notify())
+
+        self._worker = threading.Thread(target=self._work, name='morapi-cmd-worker', daemon=True)
+        self._worker.start()
+
+    # ---- change notification -------------------------------------------
+    def notify(self):
+        with self._cond:
+            self._version += 1
+            self._cond.notify_all()
+
+    def wait(self, version, timeout):
+        """Block until something changed after `version` or timeout. Returns the current version."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._version != version, timeout=timeout)
+            return self._version
+
+    # ---- log -------------------------------------------------------------
+    def log(self, message):
+        with self._cond:
+            for line in str(message).splitlines() or ['']:
+                self._log_seq += 1
+                self._log.append({'seq': self._log_seq, 'ts': time.time(), 'msg': line})
+            self._version += 1
+            self._cond.notify_all()
+        print(message, flush=True)
+
+    def logs_since(self, seq):
+        with self._cond:
+            return [entry for entry in self._log if entry['seq'] > seq]
+
+    # ---- sensors ---------------------------------------------------------
+    def _on_sensor(self, press):
+        pin = _pin_of(press)
+        idx = self.track.sensor_id(pin=pin)
+        now = time.time()
+        with self._cond:
+            stats = self._sensor_stats.setdefault(idx, {'last': None, 'lap': None, 'laps': 0})
+            if stats['last'] is not None:
+                stats['lap'] = round(now - stats['last'], 2)
+            stats['last'] = now
+            stats['laps'] += 1
+        self.log('* Passing sensor: %s (GPIO%s)' % (idx, pin))
+
+    def reset_sensor_stats(self):
+        with self._cond:
+            self._sensor_stats.clear()
+        self.notify()
+
+    # ---- commands --------------------------------------------------------
+    def submit(self, cmd_list, label, script=None, name=None):
+        """Validate and queue a program. Returns (errors, job_id); job_id is None on errors.
+
+        script/name: the script text and file name, shown in the dashboard while it runs."""
+        errors = self._validator.verify_program(cmd_list)
+        if errors:
+            return errors, None
+        with self._cond:
+            self._job_seq += 1
+            job_id = self._job_seq
+            self._queued += 1
+        self._queue.put((job_id, label, cmd_list, script, name))
+        self.notify()
+        return [], job_id
+
+    def submit_script(self, text, label=None, name=None):
+        text = str(text)
+        cmd_list = parse_script(text)
+        if not cmd_list:
+            return ['script is empty'], None
+        label = label or ('script %s' % name if name else 'script (%d commands)' % len(cmd_list))
+        return self.submit(cmd_list, label, script=text, name=name)
+
+    def _submit_call(self, label, fn):
+        """Queue a Python callable as a job (for internal commands like stopping several tracks)."""
+        with self._cond:
+            self._job_seq += 1
+            job_id = self._job_seq
+            self._queued += 1
+        self._queue.put((job_id, label, fn, None, None))
+        self.notify()
+        return [], job_id
+
+    def _program_tracks(self):
+        """Tracks the running program uses (active track at its start plus every set_track),
+        or the active track when nothing runs."""
+        with self._cond:
+            busy = self._busy
+        if busy and busy.get('tracks') is not None:
+            return sorted(busy['tracks'] | {self.track.active_track})
+        return [self.track.active_track]
+
+    def _stop_tracks(self, tracks):
+        label = 'stop track%s %s' % ('s' if len(tracks) > 1 else '', ', '.join(map(str, tracks)))
+        return self._submit_call(label, lambda: self.track.stop_tracks(tracks))
+
+    def _drop_queued(self):
+        dropped = 0
+        while True:
+            try:
+                self._queue.get_nowait()
+                dropped += 1
+            except queue.Empty:
+                break
+        with self._cond:
+            self._queued = max(0, self._queued - dropped)
+        return dropped
+
+    def stop(self):
+        """Cancel the running program and anything queued, then slow down to a stop."""
+        tracks = self._program_tracks()
+        dropped = self._drop_queued()
+        self.track.cancel()
+        self.log('Stop requested' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
+        return self._stop_tracks(tracks)
+
+    def stop_after_step(self):
+        """Let the running program finish its current step, skip the rest and anything
+        queued, then slow down to a stop."""
+        tracks = self._program_tracks()
+        dropped = self._drop_queued()
+        self._runner.finish_current_step()
+        self.log('Stopping after the current step' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
+        return self._stop_tracks(tracks)
+
+    def emergency_stop(self):
+        dropped = self._drop_queued()
+        self.track.abort()
+        self.log('!! EMERGENCY STOP' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
+
+    def _work(self):
+        while True:
+            job_id, label, cmd_list, script, name = self._queue.get()
+            with self._cond:
+                self._queued = max(0, self._queued - 1)
+                self._busy = {'id': job_id, 'label': label, 'started': time.time(),
+                              'script': script, 'name': name, 'tracks': self._tracks_of(cmd_list)}
+            self.notify()
+            ok = False
+            try:
+                if callable(cmd_list):
+                    ok = bool(cmd_list())
+                else:
+                    ok = bool(self._runner.process_commands(self.track, cmd_list, self.debug))
+            except Exception as err:  # keep the worker alive whatever happens
+                self.log('Error while running %s: %r' % (label, err))
+            finally:
+                with self._cond:
+                    self._busy = None
+                    self._last_job = {'id': job_id, 'label': label, 'ok': ok, 'finished': time.time(),
+                                      'script': script, 'name': name}
+                self.notify()
+
+    def _tracks_of(self, cmd_list):
+        """Track numbers a program can drive: the active one plus every set_track target."""
+        if callable(cmd_list):
+            return None
+        tracks = {self.track.active_track}
+        for cmd in cmd_list:
+            if len(cmd) > 2 and str(cmd[1]) == 'set_track':
+                try:
+                    nr = int(cmd[2])
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= nr < len(self.track.tracks):
+                    tracks.add(nr)
+        return tracks
+
+    # ---- named scripts ---------------------------------------------------
+    def _script_path(self, name):
+        if not self.scripts_dir:
+            raise ScriptError('no scripts folder configured')
+        name = str(name).strip()
+        if name.endswith(SCRIPT_EXT):
+            name = name[:-len(SCRIPT_EXT)]
+        if not _SCRIPT_NAME.match(name) or name.endswith('.'):
+            raise ScriptError('invalid script name %r (use letters, digits, "-", "_" and ".")' % name)
+        return name, os.path.join(self.scripts_dir, name + SCRIPT_EXT)
+
+    def list_scripts(self):
+        if not self.scripts_dir or not os.path.isdir(self.scripts_dir):
+            return []
+        return sorted(f[:-len(SCRIPT_EXT)] for f in os.listdir(self.scripts_dir)
+                      if f.endswith(SCRIPT_EXT) and os.path.isfile(os.path.join(self.scripts_dir, f)))
+
+    def read_script(self, name):
+        name, path = self._script_path(name)
+        try:
+            with open(path, 'r') as f:
+                return name, f.read()
+        except FileNotFoundError:
+            raise ScriptError('script %r not found' % name) from None
+
+    def save_script(self, name, text):
+        name, path = self._script_path(name)
+        errors = self._validator.verify_program(parse_script(str(text)))
+        if errors:
+            return name, errors
+        os.makedirs(self.scripts_dir, exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w') as f:
+            f.write(text if text.endswith('\n') else text + '\n')
+        os.replace(tmp, path)
+        self.log('Saved script %s' % name)
+        self.notify()
+        return name, []
+
+    def run_named(self, name):
+        """Queue a script from the scripts folder. Returns (errors, job_id). Raises ScriptError."""
+        name, text = self.read_script(name)
+        return self.submit_script(text, name=name)
+
+    def has_script(self, name):
+        try:
+            return os.path.isfile(self._script_path(name)[1])
+        except ScriptError:
+            return False
+
+    # ---- state -----------------------------------------------------------
+    def snapshot(self):
+        t = self.track
+        state = {'ok': t.is_ok(), 'name': t.name, 'mock': self.mock_factory is not None,
+                 'server_time': time.time(), 'version': self.version}
+        if not state['ok']:
+            return state
+        try:
+            points = t.points
+        except Exception:
+            points = []
+        with self._cond:
+            sensor_stats = {str(k): dict(v) for k, v in self._sensor_stats.items()}
+            busy, queued, last_job = self._busy, self._queued, self._last_job
+        state.update({
+            'active_track': t.active_track,
+            'tracks': t.tracks,
+            'speed': t.speed,
+            'direction': t.direction,
+            'direction_str': t.direction_str,
+            'sensors': [{'index': i, 'pin': str(p), 'stats': sensor_stats.get(str(i))}
+                        for i, p in enumerate(t.sensors)],
+            'points': [{'index': i, 'pin': p.get('GPIO'), 'status': p.get('status'), 'type': p.get('type')}
+                       for i, p in enumerate(points)],
+            'busy': busy['label'] if busy else None,
+            'job': dict(busy, tracks=sorted(busy['tracks'])) if busy and busy.get('tracks') is not None else busy,
+            'queued': queued,
+            'last_job': last_job,
+            'aborted': bool(getattr(t, 'aborted', False)),
+        })
+        return state
+
+    def simulate_sensor(self, idx):
+        """Mock mode only: pretend a train passes sensor `idx`."""
+        if self.mock_factory is None:
+            return False
+        sensors = list(self.track.sensors)
+        if not 0 <= idx < len(sensors):
+            return False
+        pin = self.mock_factory.pin(sensors[idx])
+
+        def blip():
+            pin.drive_low()
+            time.sleep(0.1)
+            pin.drive_high()
+        threading.Thread(target=blip, daemon=True).start()
+        return True

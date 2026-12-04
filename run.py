@@ -73,6 +73,7 @@ COMMANDS = {
     'off':             Command([], lambda t, a: t.off()),
     'stop':            Command([], lambda t, a: t.stop()),
     'force_stop':      Command([], lambda t, a: t.stop(t.FORCE_STOP)),
+    'stop_all':        Command([], lambda t, a: t.stop_tracks()),
     'add_track':       Command([_opt('FORWARD PIN', _non_negative_int), _opt('REVERSE PIN', _non_negative_int),
                                 _opt('ENABLE PIN', _non_negative_int, False, None)],
                                lambda t, a: t.add_track(*a) is not None),
@@ -81,7 +82,7 @@ COMMANDS = {
 }
 
 # Commands that move a train or wait (anything a UI should not block on)
-MOTION_COMMANDS = {'set_speed', 'run_for', 'run_until', 'pause', 'wait_for_sensor', 'stop'}
+MOTION_COMMANDS = {'set_speed', 'run_for', 'run_until', 'pause', 'wait_for_sensor', 'stop', 'stop_all'}
 
 
 def usage(name):
@@ -159,6 +160,7 @@ class run_track:
         self._queue = queue.Queue()
         self._worker = None
         self._worker_lock = threading.Lock()
+        self._finish_step = threading.Event()
 
     def _log(self, message, level=0):
         self._out(f"{strftime('%Y-%m-%d %H:%M:%S', localtime())} => {message}", level)
@@ -178,9 +180,14 @@ class run_track:
             for error in errors:
                 self._log(error, 0)
             return False
+        self._finish_step.clear()
         try:
             with t.session():
-                for command in commands:
+                for nr, command in enumerate(commands):
+                    if nr and self._finish_step.is_set():
+                        self._log(f'Program stopped after step {commands[nr - 1].order}, '
+                                  f'{len(commands) - nr} step(s) skipped', 0)
+                        return False
                     self._log('Executing command: ' + ' '.join(map(str, [command.order, command.name] + command.args)), 1)
                     if COMMANDS[command.name].run(t, command.args) is False:
                         self._log(f'Command {command.order} {command.name} failed, program stopped', 0)
@@ -233,6 +240,10 @@ class run_track:
                 self.run_program(t, cmd_options)
             finally:
                 self._queue.task_done()
+
+    def finish_current_step(self):
+        """Let the running program finish its current command, then skip the rest."""
+        self._finish_step.set()
 
     def cancel_pending(self):
         """Drop programs that are queued but not started yet."""

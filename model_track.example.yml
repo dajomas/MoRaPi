@@ -21,3 +21,11 @@ model_track:
     - {pin: 21, straight: -0.5, turn: 0.5}
   web_host: 0.0.0.0
   web_port: 5000
+  scripts_dir: scripts         # .scr files here can be run by name (web, CLI, MQTT)
+  # api_token: change-me       # require this token for the web API (or set MORAPI_API_TOKEN)
+  # mqtt_host: homeassistant.local   # enable MQTT + Home Assistant discovery
+  # mqtt_port: 1883
+  # mqtt_username: morapi
+  # mqtt_password: secret      # or set MORAPI_MQTT_PASSWORD
+  # mqtt_prefix: morapi
+  # mqtt_discovery_prefix: homeassistant

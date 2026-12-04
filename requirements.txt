@@ -3,3 +3,5 @@ pigpio
 pyyaml
 tendo
 flask
+
+paho-mqtt
