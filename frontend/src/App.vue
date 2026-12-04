@@ -52,7 +52,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <span class="pill" :class="store.connected ? 'ok' : 'bad'">
         <i></i>{{ store.connected ? 'Live' : 'Reconnecting…' }}
       </span>
-      <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template></span>
+      <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template>
+        <button class="pillstop" title="Stop the program and slow down to a stop" @click="api.stop()">■ Stop</button>
+      </span>
       <span v-if="pendingKey === 'p'" class="pill">Point number?</span>
       <button class="ghost small" title="Keyboard shortcuts (?)" @click="showKeys = !showKeys">⌨</button>
     </div>
@@ -114,6 +116,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap;
   max-width: 22rem; overflow: hidden; text-overflow: ellipsis;
 }
+.pill.busy { padding-right: .25rem; max-width: 30rem; }
+.pillstop { font-size: .72rem; padding: .1rem .5rem; border-radius: 999px; margin-left: .2rem; color: var(--rev); border-color: var(--rev); background: transparent; }
 .pill i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); flex: none; }
 .pill.ok i { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .pill.bad i { background: var(--danger); }

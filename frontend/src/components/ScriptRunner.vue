@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { api, store, notify, loadScripts } from '../morapi'
 
 const script = ref(localStorage.getItem('morapi.script') || '')
@@ -24,6 +24,14 @@ const example = `# order command options...
 5 stop`
 
 function started(what) { notify(`${what} started`, 'info') }
+
+const running = computed(() => store.state.busy)
+const stopping = ref(false)
+async function stopProgram() {
+  stopping.value = true
+  await api.stop()
+  setTimeout(() => { stopping.value = false }, 800)
+}
 
 async function runSelected() {
   if (!selected.value) return
@@ -83,6 +91,16 @@ function download() {
       <button class="ghost small" @click="toggleHelp">{{ showHelp ? 'Hide help' : 'Help' }}</button>
     </h2>
 
+    <div v-if="running" class="running">
+      <span class="dot"></span>
+      <div class="what">
+        <div>Running <b>{{ running }}</b></div>
+        <div v-if="store.state.queued" class="muted small-txt">{{ store.state.queued }} more queued</div>
+      </div>
+      <button class="stopbtn" :disabled="stopping" title="Cancel the program and anything queued, then slow the train down to a stop"
+              @click="stopProgram">■ Stop program</button>
+    </div>
+
     <div class="saved">
       <select v-model="selected" :disabled="!store.scripts.length" aria-label="Saved scripts">
         <option v-if="!store.scripts.length" value="">No scripts saved on the Pi yet</option>
@@ -106,13 +124,23 @@ function download() {
       <button class="ghost small" :disabled="!script.trim()" title="Download as .scr" @click="download">Export</button>
       <input ref="fileInput" type="file" accept=".scr,.txt,text/plain" hidden @change="load" />
     </div>
-    <p class="muted hint">Programs run after anything already queued. Stop cancels them and slows down, the emergency stop cuts power at once.
+    <p class="muted hint">Programs run after anything already queued. Stop program cancels the running program and slows the train down to a stop. The emergency stop cuts power at once.
       Saved scripts can also be started with <span class="mono">morapi_cli.py run &lt;name&gt;</span> or over MQTT.</p>
   </section>
 </template>
 
 <style scoped>
 .script { display: flex; flex-direction: column; gap: .7rem; }
+.running {
+  display: flex; align-items: center; gap: .7rem; padding: .6rem .7rem; border-radius: 10px;
+  background: rgba(76, 154, 255, .1); border: 1px solid rgba(76, 154, 255, .45);
+}
+.running .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--info); animation: pulse 1s infinite; flex: none; }
+@keyframes pulse { 50% { opacity: .3; } }
+.running .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.small-txt { font-size: .78rem; }
+.stopbtn { border-color: var(--rev); color: var(--rev); font-weight: 600; white-space: nowrap; }
+.stopbtn:hover:not(:disabled) { background: rgba(232, 163, 61, .12); border-color: var(--rev); }
 .saved { display: flex; gap: .5rem; }
 select, .name {
   font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
