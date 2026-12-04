@@ -1,0 +1,23 @@
+# Copy to model_track.yml and adjust. Every setting is optional; command line options override them.
+model_track:
+  name: my layout
+  host: raspberrypi.local      # machine running pigpiod ('default' pin factory)
+  port: 8888
+  # Extra pigpiod connections; tracks, sensors and points can name them
+  # pin_factories:
+  #   shed: {host: pi-shed.local, port: 8888}
+  steps: 10                    # acceleration steps from 0 to max_speed
+  ctime: 5                     # seconds from 0 to max_speed
+  max_speed: 1.0
+  tracks:                      # [fwd, rev], [fwd, rev, enable] or [fwd, rev, enable, pin_factory]
+    - [27, 22, 17]
+    - [24, 23, 25]
+  sensor_pins: [16]            # pin, [pin, pin_factory] or {pin: 16, pin_factory: shed}
+  sensor_bounce_time: 0.05     # debounce in seconds
+  sensor_holdoff: 1.0          # ignore repeat triggers within this many seconds (gaps between carriages)
+  sensor_timeout: 120          # stop the train if a sensor isn't reached within this many seconds (0 = never)
+  point_pins: [20]             # active-low relay boards
+  servos:                      # servo points, positions from -1 to 1
+    - {pin: 21, straight: -0.5, turn: 0.5}
+  web_host: 0.0.0.0
+  web_port: 5000

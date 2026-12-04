@@ -1,0 +1,5 @@
+gpiozero
+pigpio
+pyyaml
+tendo
+flask
