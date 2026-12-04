@@ -92,3 +92,14 @@ def test_estop(client, ctl):
     state = wait_idle(ctl)
     assert state['speed'] == 0
     assert state['last_job']['ok'] is False
+
+
+def test_daemon_only_with_web(capsys):
+    import model_track
+    assert model_track.main(['-f', 'curses', '--daemon']) == 2
+    assert '--daemon can only be used with --function web' in capsys.readouterr().err
+
+
+def test_stop_daemon_when_not_running(tmp_path):
+    import daemon
+    assert daemon.stop_daemon(str(tmp_path / 'none.pid')) == 1

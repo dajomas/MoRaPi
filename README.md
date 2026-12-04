@@ -51,6 +51,10 @@ npm run build   # writes the production build to ../static
 
 While `model_track.py -f web` is running, scripts can be started from outside. Put `.scr` files in the `scripts/` folder (change it with `--scripts-dir`), or save them from the dashboard's Programs card with "Save to Pi".
 
+### Running in the background
+
+`python3 model_track.py -f web --daemon` starts the web server in the background and returns to the prompt. Output goes to `morapi.log` and the process ID to `morapi.pid`, both in the MoRaPi folder (change with `--log-file` and `--pid-file`). Stop it with `python3 model_track.py --stop-daemon`, which stops the trains first. `--daemon` only works with `-f web`.
+
 ### Command line and cron
 
 `morapi_cli.py` only needs Python, so it also works from another machine:

@@ -6,6 +6,7 @@ import os
 import sys
 import textwrap
 
+import daemon
 from config import ConfigError, build_track, load_config, make_mock_factory
 from defaults import help_text, parse_direction, presets
 from run import parse_script, run_track
@@ -66,6 +67,10 @@ def process_args(dargs, argv=None):
 
     parser.add_argument('--web-host', dest='web_host', type=str, default=dargs['web_host'], help=f"Address the web dashboard listens on (default: {dargs['web_host']})")
     parser.add_argument('--web-port', dest='web_port', type=int, default=dargs['web_port'], help=f"Port of the web dashboard (default: {dargs['web_port']})")
+    parser.add_argument('--daemon', dest='daemon', action='store_true', default=dargs['daemon'], help='Run in the background (only with --function web). Output goes to --log-file')
+    parser.add_argument('--log-file', dest='log_file', type=str, default=dargs['log_file'], help=f"Log file for --daemon (default: {dargs['log_file']} in the MoRaPi folder)")
+    parser.add_argument('--pid-file', dest='pid_file', type=str, default=dargs['pid_file'], help=f"PID file for --daemon and --stop-daemon (default: {dargs['pid_file']} in the MoRaPi folder)")
+    parser.add_argument('--stop-daemon', dest='stop_daemon', action='store_true', help='Stop a MoRaPi that runs in the background and exit')
     parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
     parser.add_argument('--api-token', dest='api_token', type=str, default=dargs['api_token'], help='Require this token for the web API (also read from the MORAPI_API_TOKEN environment variable)')
     parser.add_argument('--mqtt-host', dest='mqtt_host', type=str, default=dargs['mqtt_host'], help='MQTT broker to connect to with --function web (enables MQTT and Home Assistant discovery)')
@@ -167,6 +172,20 @@ def main(argv=None):
         list_presets()
         return 0
 
+    here = os.path.dirname(os.path.abspath(__file__))
+    log_file = os.path.join(here, os.path.expanduser(args.log_file))
+    pid_file = os.path.join(here, os.path.expanduser(args.pid_file))
+    if args.stop_daemon:
+        return daemon.stop_daemon(pid_file)
+    if args.daemon:
+        if args.function != 'web':
+            print('--daemon can only be used with --function web', file=sys.stderr)
+            return 2
+        running = daemon.read_pid(pid_file)
+        if running:
+            print(f'MoRaPi is already running in the background (PID {running})', file=sys.stderr)
+            return 1
+
     for preset in args.presets:
         if not 0 <= preset < len(presets):
             print(f'Unknown preset {preset}, use --list-presets', file=sys.stderr)
@@ -175,6 +194,10 @@ def main(argv=None):
 
     if args.debug > 1:
         print(args)
+
+    if args.daemon:
+        daemon.daemonize(log_file, pid_file)   # before the lock, GPIO and threads: they don't survive fork
+    daemon.stop_on_sigterm()
 
     # Only one process may drive the hardware at a time
     from tendo import singleton
