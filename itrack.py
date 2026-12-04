@@ -1,322 +1,122 @@
+"""Interactive command line front end (python cmd module)."""
 import textwrap
 from cmd import Cmd
-from run import run_track
-from defaults import *
+
+from defaults import help_text
+from run import COMMANDS, parse_script, run_track, usage
+
 
 class iTrack(Cmd):
     prompt = 'iTrack> '
-    intro = 'Welcome to the Interactive Track operations! Type ? to list commands, or show_help for extensive help'
-    def __init__(self, completekey='tab', stdin=None, stdout=None, track=None, debug=0):
-        super(iTrack, self).__init__(completekey, stdin, stdout)
+    intro = ('Welcome to the Interactive Track operations! Type ? to list commands, or show_help for extensive help.\n'
+             'Press Ctrl-C to stop all trains immediately.')
 
+    def __init__(self, completekey='tab', stdin=None, stdout=None, track=None, debug=0):
+        super().__init__(completekey, stdin, stdout)
         self.track = track
-        self.track.bind_sensors(self.__sensor_callback)
-        self.__show_sensor_trigger = False
+        self.track.bind_sensors(self._sensor_callback)
+        self._show_sensor_trigger = False
         self.debug = debug
-        self.__run = run_track()
+        self._run = run_track(debug)
         print('\n** Tracks:')
         for one_track in self.track.tracks:
             print(one_track)
-
         print('** Sensors:')
         print(self.track.sensors)
-
         print('** Points:')
         print(self.track.points)
 
-    def __sensor_callback(self,press):
-        if self.__show_sensor_trigger:
-            pin = int(str(press.pin)[4:])
-            print('\n* Passing sensor: '+str(self.track.sensor_id(pin=pin))+' ('+str(press.pin)+')')
+    def cmdloop(self, intro=None):
+        """Like Cmd.cmdloop, but Ctrl-C is an emergency stop instead of a crash."""
+        while True:
+            try:
+                return super().cmdloop(intro)
+            except KeyboardInterrupt:
+                self.track.abort()
+                print('\n! Emergency stop: all tracks stopped.')
+                intro = ''
 
-    def __process_command(self, inp, cmd):
-        cmd_list = inp.split(' ')
-        cmd_list.insert(0, 0)
-        cmd_list.insert(1, cmd)
-        cmd_list = [cmd_list]
+    def _sensor_callback(self, device):
+        if self._show_sensor_trigger:
+            nr = self.track.sensor_number(device)
+            print(f'\n* Passing sensor: {nr} (GPIO{self.track.sensors[nr]})')
+
+    def _process_command(self, inp, cmd):
+        cmd_list = [[0, cmd] + inp.split()]
         if self.debug > 1:
             print(cmd_list)
-        self.__run.process_commands(self.track, cmd_list, self.debug)
+        self._run.process_commands(self.track, cmd_list, self.debug)
 
-    def do_add_sensor(self,inp):
-        self.__process_command(inp,'add_sensor')
+    def precmd(self, line):
+        """Allow spaces instead of underscores: 'run for 0.5 f 10', 'point state 0 1', ..."""
+        words = line.split()
+        for size in (3, 2):
+            if len(words) >= size and hasattr(self, 'do_' + '_'.join(words[:size]).lower()):
+                return ' '.join(['_'.join(words[:size]).lower()] + words[size:])
+        return line
 
-    def do_add_point(self,inp):
-        self.__process_command(inp,'add_point')
+    def emptyline(self):
+        # The cmd default repeats the last command, which could restart a train.
+        pass
 
-    def do_add_track(self,inp):
-        self.__process_command(inp,'add_track')
-
-    def do_add(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 0:
-            inp = ' '.join(l_inp[1:])
-            if l_inp[0] == 'track':
-                self.__process_command(inp, 'add_track')
-            elif l_inp[0] == 'sensor':
-                self.__process_command(inp, 'add_sensor')
-            elif l_inp[0] == 'point':
-                self.__process_command(inp, 'add_point')
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
+    def default(self, inp):
+        if inp.strip() in ['x', 'q']:
+            return self.do_exit(inp)
+        print(f'\nInvalid command: {inp.split()[0]}\n')
+        print('Type ? to list commands, or show_help for extensive help.')
 
     def do_exit(self, inp):
-        print('\nChoo Choo, Bey Bey...\n')
+        """exit the application. Shorthand: exit, x, q or Ctrl-D."""
+        print('\nChoo Choo, Bye Bye...\n')
         return True
 
-    def do_on(self, inp):
-        if self.track.use_enable_pin:
-            self.track.on()
+    do_EOF = do_exit
 
-    def do_off(self, inp):
-        if self.track.use_enable_pin:
-            self.track.off()
+    def do_abort(self, inp):
+        """Emergency stop: stop all tracks immediately (same as Ctrl-C)."""
+        self.track.abort()
 
-    def do_toggle_sensor_display(self,inp):
-        self.__show_sensor_trigger = not(self.__show_sensor_trigger)
+    def do_toggle_sensor_display(self, inp):
+        """Turn displaying a message when a sensor is triggered on or off."""
+        self._show_sensor_trigger = not self._show_sensor_trigger
+        print('Sensor display ' + ('on' if self._show_sensor_trigger else 'off'))
 
-    def do_toggle(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 1:
-            inp = ' '.join(l_inp[2:])
-            if l_inp[0] == 'sensor' and l_inp[1] == 'display':
-                self.do_toggle_sensor_display(inp)
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
+    def do_run_script(self, inp):
+        """run_script <SCRIPTFILE>"""
+        try:
+            with open(inp.strip(), 'r') as script:
+                cmd_list = parse_script(script.read())
+        except OSError as exc:
+            print(f'Unable to read script: {exc}')
+            return
+        self._run.process_commands(self.track, cmd_list, self.debug)
 
-    def do_set_speed(self,inp):
-        self.__process_command(inp,'set_speed')
-
-    def do_set_track(self,inp):
-        self.__process_command(inp,'set_track')
-
-    def do_set(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 0:
-            inp = ' '.join(l_inp[1:])
-            if l_inp[0] == 'speed':
-                self.__process_command(inp, 'set_speed')
-            elif l_inp[0] == 'track':
-                self.__process_command(inp, 'set_track')
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
-
-    def do_run(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 0:
-            inp = ' '.join(l_inp[1:])
-            if l_inp[0] == 'for':
-                self.__process_command(inp, 'run_for')
-            elif l_inp[0] == 'until':
-                self.__process_command(inp, 'run_until')
-            elif l_inp[0] == 'script':
-                self.do_run_script(inp)
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
-
-    def do_run_for(self,inp):
-        self.__process_command(inp,'run_for')
-
-    def do_run_until(self,inp):
-        self.__process_command(inp,'run_until')
-
-    def do_pause(self,inp):
-        self.__process_command(inp,'pause')
-
-    def do_wait_for_sensor(self,inp):
-        self.__process_command(inp,'wait_for_sensor')
-
-    def do_wait(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 1:
-            inp = ' '.join(l_inp[2:])
-            if l_inp[0] == 'for' and l_inp[1] == 'sensor':
-                self.__process_command(inp, 'wait_for_sensor')
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
-
-    def do_stop(self,inp):
-        self.__process_command(inp,'stop')
-
-    def do_run_script(self,inp):
-        script = open(inp,'r')
-        script_content = script.read()
-        script.close()
-        script_list = script_content.split('\n')
-        cmd_list = []
-        for line in script_list:
-            if len(line.split()) > 0 and line[0] != '#':
-                cmd_list.append(line.split())
-        self.__run.process_commands(self.track, cmd_list, self.debug)
-
-    def default(self,inp):
-        if inp in ['x','q']:
-            return self.do_exit(inp)
-        else:
-            print('\nInvalid command: '+inp.split()[0]+'\n')
-            self.do_show_help(inp)
-
-    def do_point_state_0(self,inp):
-        self.__process_command(inp,'point_state_0')
-
-    def do_point_state_1(self,inp):
-        self.__process_command(inp,'point_state_1')
-
-    def do_point_toggle(self,inp):
-        self.__process_command(inp,'point_toggle')
-
-    def do_point(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 2:
-            inp = ' '.join(l_inp[2:])
-            if len(l_inp) > 2:
-                if l_inp[0] == 'state':
-                    if l_inp[1] == '0':
-                        self.do_point_state_0(inp)
-                    elif l_inp[1] == '1':
-                        self.do_point_state_1(inp)
-        else:
-            inp = ' '.join(l_inp[1:])
-            if l_inp[0] == 'toggle':
-                self.do_point_toggle(inp)
-
-    def do_show(self,inp):
-        l_inp = inp.split(' ')
-        if len(l_inp) > 0:
-            inp = ' '.join(l_inp[1:])
-            if l_inp[0] == 'settings' or l_inp[0] == 'status':
-                self.do_show_settings(inp)
-            elif l_inp[0] == 'help':
-                self.do_show_help(inp)
-            elif l_inp[0] == 'track' and len(l_inp) > 1 and l_inp[1] == 'help':
-                self.do_show_track_help(inp)
-            else:
-                print('\nInvalid command.\n')
-                self.do_show_help(inp)
-        else:
-            print('\nInvalid command.\n')
-            self.do_show_help(inp)
-
-    def do_show_status(self,inp):
+    def do_show_settings(self, inp):
+        """Show current track settings and stats."""
         self.track.show_settings()
 
-    def do_show_settings(self,inp):
-        self.track.show_settings()
+    do_show_status = do_show_settings
 
-    def do_show_help(self,inp):
+    def do_show_help(self, inp):
+        """show extensive help"""
         print(textwrap.dedent(help_text))
 
-    def do_show_track_help(self,inp):
+    def do_show_track_help(self, inp):
+        """show help from the track class"""
         self.track.help()
 
-    def help_exit(self):
-        print('exit the application. Shorthand: exit, x, q or Ctrl-D.')
 
-    def help_set(self):
-        print('set_speed and set_track can also be used with a space instead of an underscore')
+def _make_command(name):
+    def command(self, inp):
+        self._process_command(inp, name)
+    command.__doc__ = usage(name)
+    command.__name__ = 'do_' + name
+    return command
 
-    def help_run(self):
-        print('run_for, run_until and run_script can also be used with a space instead of an underscore')
 
-    def help_show(self):
-        print('show_settings/show_status, show_help and show_track_help can also be used with a space instead of an underscore')
+for _name in COMMANDS:
+    setattr(iTrack, 'do_' + _name, _make_command(_name))
 
-    def help_point(self):
-        print('point_state_0/point_state_1, point_toggle can also be used with a space instead of an underscore')
-
-    def help_wait(self):
-        print('wait_for_sensor can also be used with a space instead of an underscore')
-
-    def help_toggle(self):
-        print('toggle_sensor_display can also be used with a space instead of an underscore')
-
-    def help_add(self):
-        print('add_track, add_sensor and add_point can also be used with a space instead of an underscore')
-
-    def help_add_track(self):
-        print('add_track <FORWARD PIN> <REVERSE PIN > [<ENABLE PIN>]')
-
-    def help_add_sensor(self):
-        print('add_sensor <SENSOR PIN>')
-
-    def help_add_point(self):
-        print('add_point <POINT PIN>')
-
-    def help_set_speed(self):
-        print('set_speed <SPEED> <DIRECTION>')
-
-    def help_set_track(self):
-        print('set_track <TRACK NR>')
-
-    def help_show_help(self):
-        print('show extensive help')
-
-    def help_show_track_help(self):
-        print('show help from the track class')
-
-    def help_show_settings(self):
-        print('Show current track settings and stats')
-
-    def help_show_status(self):
-        print('Synonym for show_settings')
-
-    def help_run_for(self):
-        print('run_for <SPEED> <DIRECTION> <DURATION>')
-
-    def help_run_until(self):
-        print('run_until <SPEED> <DIRECTION> <sensor> <COUNT>')
-
-    def help_pause(self):
-        print('pause <DURATION>')
-
-    def help_wait_for_sensor(self):
-        print('wait_for_sensor <sensor>')
-
-    def help_toggle_sensor_display(self):
-        print('Turn displaying a message when is sensor is triggered on or off')
-
-    def help_on(self):
-        print('Turn the current track on if the enable pin is used')
-
-    def help_off(self):
-        print('Turn the current track off if the enable pin is used')
-
-    def help_stop(self):
-        print('stop')
-
-    def help_point_state_0(self):
-        print('point_state_0 <POINT>')
-
-    def help_point_state_1(self):
-        print('point_state_1 <POINT>')
-
-    def help_point_toggle(self):
-        print('point_toggle <POINT>')
-
-    def help_run_script(self):
-        print('run_script <SCRIPTFILE>')
-    do_EOF = do_exit
-    help_EOF = help_exit
 
 if __name__ == '__main__':
     print('This Python script can not be used standalone.')
