@@ -63,7 +63,11 @@ def create_app(controller, api_token=None):
 
     @app.get('/')
     def index():
-        return send_from_directory(STATIC_DIR, 'index.html')
+        # Always revalidate the page, so a new build is picked up right after an update.
+        # The assets it loads have a hash in their name and can be cached.
+        response = send_from_directory(STATIC_DIR, 'index.html')
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
 
     @app.get('/api/state')
     def api_state():
