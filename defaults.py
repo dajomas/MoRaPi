@@ -47,7 +47,7 @@ help_text = """--script and --program command format:
                         pause, wait_for_sensor,
                         point_state_0, point_state_1, point_toggle,
                         set_track, on, off,
-                        stop, force_stop,
+                        stop, force_stop, stop_all,
                         add_track, add_sensor, add_point
         <OPTION>    Each command requires specific options ([...] is optional):
                     set_speed:          <SPEED> <DIRECTION> [<FORCE>]
@@ -62,6 +62,7 @@ help_text = """--script and --program command format:
                     on, off:            no options (enable pin of the current track)
                     stop:               no options (slow down to a stop)
                     force_stop:         no options (immediate stop)
+                    stop_all:           no options (slow every track down to a stop)
                     add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>]
                     add_sensor          <SENSOR PIN>
                     add_point           <POINT PIN>

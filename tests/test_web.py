@@ -82,7 +82,7 @@ def test_stop_cancels_running_and_queued(client, ctl):
     client.post('/api/stop', headers=AUTH)
     state = wait_idle(ctl)
     assert state['speed'] == 0
-    assert state['last_job']['label'] == 'stop'
+    assert state['last_job']['label'] == 'stop track 0'
 
 
 def test_estop(client, ctl):
@@ -158,3 +158,46 @@ def test_version_in_state(client):
     from version import __version__
     v = client.get('/api/state', headers=AUTH).get_json()['version']
     assert v['version'] == __version__ and v['ui'].startswith('index-')
+
+
+def _two_track_ctl(make_track, tmp_path):
+    t = make_track(tracks=[[24, 23, 25], [27, 22, 17], [9, 11, 10]])
+    return TrackController(t, scripts_dir=str(tmp_path))
+
+
+SCRIPT_2_TRACKS = '1 set_track 1\n2 set_speed 0.5 f true\n3 set_track 0\n4 set_speed 0.5 f true\n5 pause 30'
+
+
+@pytest.mark.parametrize('after_step', [False, True])
+def test_stop_stops_every_track_of_the_program(make_track, tmp_path, after_step):
+    ctl = _two_track_ctl(make_track, tmp_path)
+    t = ctl.track
+    t.set_track(2)
+    t.set_speed(0.3, 1, True)              # moving, but not part of the program
+    t.set_track(0)
+    ctl.submit_script(SCRIPT_2_TRACKS)
+    time.sleep(0.3)
+    assert [tr['speed'] for tr in t.tracks] == [0.5, 0.5, 0.3]
+    if after_step:
+        ctl.track.cancel()                 # don't wait 30 s for the pause; the stop must still follow
+        ctl.stop_after_step()
+    else:
+        ctl.stop()
+    state = wait_idle(ctl)
+    assert [tr['speed'] for tr in state['tracks']] == [0, 0, 0.3]
+    assert state['last_job']['label'] == 'stop tracks 0, 1'
+
+
+def test_stop_without_program_stops_active_track(make_track, tmp_path):
+    ctl = _two_track_ctl(make_track, tmp_path)
+    ctl.track.set_speed(0.4, 1, True)
+    ctl.stop()
+    assert wait_idle(ctl)['tracks'][0]['speed'] == 0
+
+
+def test_stop_all_command(make_track):
+    from run import run_track
+    t = make_track(tracks=[[24, 23, 25], [27, 22, 17]])
+    t.set_track(1); t.set_speed(0.5, -1, True); t.set_track(0); t.set_speed(0.5, 1, True)
+    assert run_track().process_commands(t, [['1', 'stop_all']])
+    assert [tr['speed'] for tr in t.tracks] == [0, 0]

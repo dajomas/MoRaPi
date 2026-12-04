@@ -17,7 +17,7 @@ watch(
     if (throttle.dragging) return
     // While our own speed change ramps, keep showing its target. Programs drive
     // the speed themselves, so then the controls follow the train.
-    const manual = busy && (busy.startsWith('set speed') || busy === 'stop')
+    const manual = busy && (busy.startsWith('set speed') || busy.startsWith('stop'))
     if (manual || (!busy && queued)) return
     throttle.speed = speed ?? 0
     if (direction) throttle.direction = direction

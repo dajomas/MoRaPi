@@ -627,6 +627,24 @@ class Track:
         return True
 
     @_abortable
+    def stop_tracks(self, track_nrs=None):
+        """Slow several tracks down to a stop at the same time (default: every track)."""
+        if track_nrs is None:
+            track_nrs = range(len(self._tracks))
+        nrs = sorted({nr for nr in (self._check_index(n, len(self._tracks), 'track') for n in track_nrs)
+                      if nr is not None})
+        self._log('Slowing down track(s) ' + ', '.join(map(str, nrs)), 1)
+        while True:
+            moving = [nr for nr in nrs if abs(round(self._tracks[nr]['motor'].value, 3)) >= 1e-3]
+            if not moving:
+                return True
+            for nr in moving:
+                current = round(self._tracks[nr]['motor'].value, 3)
+                step = min(abs(current), self._speed_change)
+                self._apply(nr, round(current - step * (1 if current > 0 else -1), 3))
+            self._sleep(self._acc_delay)
+
+    @_abortable
     def pause(self, delay):
         self._log(f'Wait for {delay} seconds', 1)
         self._sleep(float(delay))
