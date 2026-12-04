@@ -159,6 +159,8 @@ class MqttBridge(object):
         state = self.ctl.snapshot()
         state.pop('server_time', None)
         state.pop('job', None)
+        if state.get('last_job'):
+            state['last_job'] = {k: v for k, v in state['last_job'].items() if k != 'script'}
         state['speed_pct'] = round((state.get('speed') or 0) * 100)
         state['running'] = 'ON' if state.get('busy') or state.get('queued') else 'OFF'
         payload = json.dumps(state, sort_keys=True)

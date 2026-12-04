@@ -17,9 +17,14 @@ watch(script, (v) => localStorage.setItem('morapi.script', v))
 
 // Show a program in the editor as soon as it starts, wherever it was started
 // from (the dropdown, morapi_cli.py, MQTT/Home Assistant).
+// A short script can finish before the dashboard sees it running, so also look
+// at the last finished job. Only programs newer than the last one shown count.
 let shownJob = null
-watch(() => store.state.job, (job) => {
-  if (!job || job.id === shownJob || !job.script) return
+watch(() => [store.state.server_time !== undefined, store.state.job, store.state.last_job], ([loaded, running, last]) => {
+  if (!loaded) return
+  if (shownJob === null && !running) { shownJob = last ? last.id : 0; return }  // page just opened: keep the editor
+  const job = running || last
+  if (!job || !job.script || job.id <= (shownJob ?? -1)) return
   shownJob = job.id
   script.value = job.script
   name.value = job.name || ''

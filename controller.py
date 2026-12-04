@@ -175,7 +175,8 @@ class TrackController(object):
             finally:
                 with self._cond:
                     self._busy = None
-                    self._last_job = {'id': job_id, 'label': label, 'ok': ok, 'finished': time.time()}
+                    self._last_job = {'id': job_id, 'label': label, 'ok': ok, 'finished': time.time(),
+                                      'script': script, 'name': name}
                 self.notify()
 
     # ---- named scripts ---------------------------------------------------
