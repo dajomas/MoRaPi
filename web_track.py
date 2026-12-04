@@ -147,11 +147,13 @@ def create_app(controller, api_token=None):
     @app.post('/api/script')
     def api_script():
         """Run script text: JSON {"script": "..."} or a text/plain body."""
+        name = request.args.get('name')
         if request.is_json:
             text = str(body().get('script', ''))
+            name = body().get('name') or name
         else:
             text = request.get_data(as_text=True)
-        return queued(ctl.submit_script(text))
+        return queued(ctl.submit_script(text, name=str(name) if name else None))
 
     @app.get('/api/scripts')
     def api_scripts():

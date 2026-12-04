@@ -139,3 +139,16 @@ def test_stop_after_step_finishes_current_step(client, ctl):
     msgs = [l['msg'] for l in ctl.logs_since(0)]
     assert any('2 step(s) skipped' in m for m in msgs)
     assert not any('interrupted' in m for m in msgs)   # step 1 ran to the end
+
+
+def test_running_job_includes_script_text(client, ctl):
+    client.put('/api/scripts/slow', json={'script': '# slow\n1 pause 0.5\n'}, headers=AUTH)
+    client.post('/api/scripts/slow/run', headers=AUTH)
+    time.sleep(0.15)
+    job = ctl.snapshot()['job']
+    assert job['name'] == 'slow' and job['script'] == '# slow\n1 pause 0.5\n'
+    wait_idle(ctl)
+    client.post('/api/script', json={'script': '1 pause 0.5', 'name': 'evening'}, headers=AUTH)
+    time.sleep(0.15)
+    assert ctl.snapshot()['job']['name'] == 'evening'
+    wait_idle(ctl)

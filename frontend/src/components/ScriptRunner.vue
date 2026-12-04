@@ -14,6 +14,23 @@ watch(() => store.scripts, (list) => {
   if (!list.includes(selected.value)) selected.value = list[0] || ''
 }, { immediate: true })
 watch(script, (v) => localStorage.setItem('morapi.script', v))
+
+// Show a program in the editor as soon as it starts, wherever it was started
+// from (the dropdown, morapi_cli.py, MQTT/Home Assistant).
+let shownJob = null
+watch(() => store.state.job, (job) => {
+  if (!job || job.id === shownJob || !job.script) return
+  shownJob = job.id
+  script.value = job.script
+  name.value = job.name || ''
+  errors.value = []
+}, { immediate: true })
+
+function clearEditor() {
+  script.value = ''
+  name.value = ''
+  errors.value = []
+}
 watch(name, (v) => localStorage.setItem('morapi.scriptName', v))
 
 const example = `# order command options...
@@ -89,6 +106,7 @@ function download() {
   <section class="card script">
     <h2>
       Programs <span class="spacer"></span>
+      <button class="ghost small" :disabled="!script && !name" title="Clear the editor" @click="clearEditor">Clear</button>
       <button class="ghost small" @click="toggleHelp">{{ showHelp ? 'Hide help' : 'Help' }}</button>
     </h2>
 

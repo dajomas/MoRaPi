@@ -104,8 +104,10 @@ class TrackController(object):
         self.notify()
 
     # ---- commands --------------------------------------------------------
-    def submit(self, cmd_list, label):
-        """Validate and queue a program. Returns (errors, job_id); job_id is None on errors."""
+    def submit(self, cmd_list, label, script=None, name=None):
+        """Validate and queue a program. Returns (errors, job_id); job_id is None on errors.
+
+        script/name: the script text and file name, shown in the dashboard while it runs."""
         errors = self._validator.verify_program(cmd_list)
         if errors:
             return errors, None
@@ -113,15 +115,17 @@ class TrackController(object):
             self._job_seq += 1
             job_id = self._job_seq
             self._queued += 1
-        self._queue.put((job_id, label, cmd_list))
+        self._queue.put((job_id, label, cmd_list, script, name))
         self.notify()
         return [], job_id
 
-    def submit_script(self, text, label=None):
-        cmd_list = parse_script(str(text))
+    def submit_script(self, text, label=None, name=None):
+        text = str(text)
+        cmd_list = parse_script(text)
         if not cmd_list:
             return ['script is empty'], None
-        return self.submit(cmd_list, label or 'script (%d commands)' % len(cmd_list))
+        label = label or ('script %s' % name if name else 'script (%d commands)' % len(cmd_list))
+        return self.submit(cmd_list, label, script=text, name=name)
 
     def _drop_queued(self):
         dropped = 0
@@ -157,10 +161,11 @@ class TrackController(object):
 
     def _work(self):
         while True:
-            job_id, label, cmd_list = self._queue.get()
+            job_id, label, cmd_list, script, name = self._queue.get()
             with self._cond:
                 self._queued = max(0, self._queued - 1)
-                self._busy = {'id': job_id, 'label': label, 'started': time.time()}
+                self._busy = {'id': job_id, 'label': label, 'started': time.time(),
+                              'script': script, 'name': name}
             self.notify()
             ok = False
             try:
@@ -215,7 +220,7 @@ class TrackController(object):
     def run_named(self, name):
         """Queue a script from the scripts folder. Returns (errors, job_id). Raises ScriptError."""
         name, text = self.read_script(name)
-        return self.submit_script(text, 'script %s' % name)
+        return self.submit_script(text, name=name)
 
     def has_script(self, name):
         try:

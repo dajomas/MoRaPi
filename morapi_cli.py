@@ -135,7 +135,10 @@ def main(argv=None):
                 label = args.name
             else:
                 text = args.file.read() if args.file else args.text.replace(';', '\n')
-                res = client.post('/api/script', {'script': text})
+                payload = {'script': text}
+                if args.file and args.file.name != '<stdin>':
+                    payload['name'] = os.path.splitext(os.path.basename(args.file.name))[0]
+                res = client.post('/api/script', payload)
                 label = args.file.name if args.file else 'script'
             job = res.get('job')
             print('Queued %s (job %s)' % (label, job))
