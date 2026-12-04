@@ -142,6 +142,14 @@ class TrackController(object):
         self.log('Stop requested' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
         return self.submit([[0, 'stop']], 'stop')
 
+    def stop_after_step(self):
+        """Let the running program finish its current step, skip the rest and anything
+        queued, then slow down to a stop."""
+        dropped = self._drop_queued()
+        self._runner.finish_current_step()
+        self.log('Stopping after the current step' + (' (%d queued program(s) dropped)' % dropped if dropped else ''))
+        return self.submit([[0, 'stop']], 'stop')
+
     def emergency_stop(self):
         dropped = self._drop_queued()
         self.track.abort()

@@ -126,3 +126,16 @@ def test_missing_named_config(tmp_path, capsys):
     import model_track
     assert model_track.main(['-c', str(tmp_path / 'nope.yml')]) == 2
     assert 'not found' in capsys.readouterr().err
+
+
+def test_stop_after_step_finishes_current_step(client, ctl):
+    client.post('/api/script', json={'script': '1 pause 0.4\n2 point_state_1 0\n3 run_for 0.5 f 30'}, headers=AUTH)
+    time.sleep(0.1)
+    r = client.post('/api/stop', json={'after_step': True}, headers=AUTH)
+    assert r.status_code == 200
+    state = wait_idle(ctl)
+    assert state['points'][0]['status'] == 0      # step 2 was skipped
+    assert state['speed'] == 0
+    msgs = [l['msg'] for l in ctl.logs_since(0)]
+    assert any('2 step(s) skipped' in m for m in msgs)
+    assert not any('interrupted' in m for m in msgs)   # step 1 ran to the end

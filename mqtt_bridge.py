@@ -10,6 +10,7 @@ Topics (base = <prefix>/<node>, e.g. morapi/track):
   <base>/script           selected script (retained)
   <base>/run_selected     run the selected script (any payload)
   <base>/stop             cancel running/queued programs and slow down to a stop
+  <base>/finish           let the running program finish its current step, then stop
   <base>/estop            emergency stop
   <base>/speed/set        0-100 (percent), direction stays the same (forward when stopped)
   <base>/point/<n>/set    ON / OFF / TOGGLE
@@ -79,7 +80,7 @@ class MqttBridge(object):
             return
         self.ctl.log('MQTT: connected to %s:%s' % (self.host, self.port))
         client.subscribe([(self.base + t, 1) for t in
-                          ('/run', '/run_selected', '/script/set', '/stop', '/estop', '/speed/set', '/point/+/set')])
+                          ('/run', '/run_selected', '/script/set', '/stop', '/finish', '/estop', '/speed/set', '/point/+/set')])
         client.publish(self.base + '/status', 'online', qos=1, retain=True)
         self._published_scripts = None   # force re-publishing discovery + state
         self._publish_discovery()
@@ -99,7 +100,10 @@ class MqttBridge(object):
             ctl.emergency_stop()
             self._result([])
         elif topic == '/stop':
-            self._result(*ctl.stop())
+            after = payload.lower() in ('after_step', 'finish', 'finish_step')
+            self._result(*(ctl.stop_after_step() if after else ctl.stop()))
+        elif topic == '/finish':
+            self._result(*ctl.stop_after_step())
         elif topic == '/run':
             if ctl.has_script(payload):
                 self._result(*ctl.run_named(payload))
@@ -185,6 +189,7 @@ class MqttBridge(object):
 
         cfg('button', 'estop', {'name': 'Emergency stop', 'command_topic': b + '/estop', 'icon': 'mdi:alert-octagon'})
         cfg('button', 'stop', {'name': 'Stop', 'command_topic': b + '/stop', 'icon': 'mdi:stop'})
+        cfg('button', 'finish', {'name': 'Stop after step', 'command_topic': b + '/finish', 'icon': 'mdi:skip-next-circle'})
         cfg('button', 'run_script', {'name': 'Run script', 'command_topic': b + '/run_selected', 'icon': 'mdi:play'})
         if scripts:
             cfg('select', 'script', {'name': 'Script', 'command_topic': b + '/script/set',

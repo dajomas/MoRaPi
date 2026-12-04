@@ -121,8 +121,10 @@ def create_app(controller, api_token=None):
 
     @app.post('/api/stop')
     def api_stop():
-        """Cancel the running program and anything queued, then slow down to a stop."""
-        return queued(ctl.stop())
+        """Cancel the running program and anything queued, then slow down to a stop.
+        With {"after_step": true} (or ?after_step=1) the current step finishes first."""
+        after = body().get('after_step') or request.args.get('after_step') in ('1', 'true', 'yes')
+        return queued(ctl.stop_after_step() if after else ctl.stop())
 
     @app.post('/api/estop')
     def api_estop():

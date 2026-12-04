@@ -27,9 +27,10 @@ function started(what) { notify(`${what} started`, 'info') }
 
 const running = computed(() => store.state.busy)
 const stopping = ref(false)
-async function stopProgram() {
+async function stopProgram(afterStep = false) {
   stopping.value = true
-  await api.stop()
+  await api.stop(afterStep)
+  if (afterStep) notify('Stopping after the current step', 'info')
   setTimeout(() => { stopping.value = false }, 800)
 }
 
@@ -97,8 +98,12 @@ function download() {
         <div>Running <b>{{ running }}</b></div>
         <div v-if="store.state.queued" class="muted small-txt">{{ store.state.queued }} more queued</div>
       </div>
-      <button class="stopbtn" :disabled="stopping" title="Cancel the program and anything queued, then slow the train down to a stop"
-              @click="stopProgram">■ Stop program</button>
+      <div class="stops">
+        <button class="finishbtn" :disabled="stopping" title="Let the current step finish, skip the rest of the program, then slow down to a stop"
+                @click="stopProgram(true)">⏭ After this step</button>
+        <button class="stopbtn" :disabled="stopping" title="Cancel the program and anything queued now, then slow the train down to a stop"
+                @click="stopProgram(false)">■ Stop program</button>
+      </div>
     </div>
 
     <div class="saved">
@@ -124,7 +129,7 @@ function download() {
       <button class="ghost small" :disabled="!script.trim()" title="Download as .scr" @click="download">Export</button>
       <input ref="fileInput" type="file" accept=".scr,.txt,text/plain" hidden @change="load" />
     </div>
-    <p class="muted hint">Programs run after anything already queued. Stop program cancels the running program and slows the train down to a stop. The emergency stop cuts power at once.
+    <p class="muted hint">Programs run after anything already queued. Stop program cancels the running program and slows the train down to a stop; After this step lets the current step finish first. The emergency stop cuts power at once.
       Saved scripts can also be started with <span class="mono">morapi_cli.py run &lt;name&gt;</span> or over MQTT.</p>
   </section>
 </template>
@@ -139,6 +144,8 @@ function download() {
 @keyframes pulse { 50% { opacity: .3; } }
 .running .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .small-txt { font-size: .78rem; }
+.stops { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
+.finishbtn { white-space: nowrap; }
 .stopbtn { border-color: var(--rev); color: var(--rev); font-weight: 600; white-space: nowrap; }
 .stopbtn:hover:not(:disabled) { background: rgba(232, 163, 61, .12); border-color: var(--rev); }
 .saved { display: flex; gap: .5rem; }

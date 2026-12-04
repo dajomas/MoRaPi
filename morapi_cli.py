@@ -9,6 +9,7 @@ Examples:
     morapi_cli.py run --text "1 run_for 0.5 f 10"
     morapi_cli.py run demo --wait          # wait until it's done; exit code 1 if it failed
     morapi_cli.py stop                     # cancel programs, slow down to a stop
+    morapi_cli.py stop --after-step        # finish the current step first, then stop
     morapi_cli.py estop                    # emergency stop
     morapi_cli.py status [--json]
     morapi_cli.py scripts                  # list the scripts on the Pi
@@ -118,7 +119,8 @@ def main(argv=None):
     run.add_argument('--wait', '-w', action='store_true', help='wait until the script has finished')
     run.add_argument('--timeout', type=float, default=0, help='with --wait: give up after this many seconds')
 
-    sub.add_parser('stop', help='cancel running and queued programs, then slow down to a stop')
+    stop = sub.add_parser('stop', help='cancel running and queued programs, then slow down to a stop')
+    stop.add_argument('--after-step', action='store_true', help='let the current step of the program finish first')
     sub.add_parser('estop', help='emergency stop')
     status = sub.add_parser('status', help='show what the track is doing')
     status.add_argument('--json', action='store_true', help='print the raw JSON state')
@@ -142,8 +144,8 @@ def main(argv=None):
                 print('Finished: %s' % ('ok' if ok else 'FAILED (see the dashboard log)'))
                 return 0 if ok else 1
         elif args.command == 'stop':
-            client.post('/api/stop')
-            print('Stopping')
+            client.post('/api/stop', {'after_step': args.after_step})
+            print('Stopping after the current step' if args.after_step else 'Stopping')
         elif args.command == 'estop':
             client.post('/api/estop')
             print('Emergency stop sent')

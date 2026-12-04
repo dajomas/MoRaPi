@@ -95,7 +95,7 @@ export async function loadScripts() {
 
 export const api = {
   speed: (speed, direction, force = false) => post('speed', { speed, direction, force }),
-  stop: () => post('stop'),
+  stop: (afterStep = false) => post('stop', { after_step: afterStep }),
   estop: () => post('estop'),
   track: (track) => post('track', { track }),
   point: (point, state = 'toggle') => post('point', { point, state }),
