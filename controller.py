@@ -37,6 +37,8 @@ class TrackController(object):
         self.mock_factory = mock_factory
         self.scripts_dir = os.path.abspath(scripts_dir) if scripts_dir else None
         self.version = {'version': __version__, 'commit': git_commit(), 'ui': ui_build()}
+        self.closed = False
+        self._last_snapshot_error = None
 
         self._cond = threading.Condition()
         self._version = 0
@@ -275,9 +277,29 @@ class TrackController(object):
             return False
 
     # ---- state -----------------------------------------------------------
+    def close(self):
+        """Mark the controller as shutting down: snapshots stop reading the hardware
+        and event streams end. Call before the Track is closed."""
+        self.closed = True
+        self.notify()
+
     def snapshot(self):
+        try:
+            return self._snapshot()
+        except Exception as exc:
+            # The pins can disappear under us (shutdown, pigpiod restart). Report
+            # instead of crashing the caller; log each distinct error only once.
+            msg = '%s: %s' % (type(exc).__name__, exc)
+            if msg != self._last_snapshot_error:
+                self._last_snapshot_error = msg
+                if not self.closed:
+                    self.log('! Unable to read the track state: ' + msg)
+            return {'ok': False, 'error': msg, 'name': self.track.name, 'mock': self.mock_factory is not None,
+                    'server_time': time.time(), 'version': self.version}
+
+    def _snapshot(self):
         t = self.track
-        state = {'ok': t.is_ok(), 'name': t.name, 'mock': self.mock_factory is not None,
+        state = {'ok': t.is_ok() and not self.closed, 'name': t.name, 'mock': self.mock_factory is not None,
                  'server_time': time.time(), 'version': self.version}
         if not state['ok']:
             return state

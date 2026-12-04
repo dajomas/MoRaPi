@@ -201,3 +201,16 @@ def test_stop_all_command(make_track):
     t.set_track(1); t.set_speed(0.5, -1, True); t.set_track(0); t.set_speed(0.5, 1, True)
     assert run_track().process_commands(t, [['1', 'stop_all']])
     assert [tr['speed'] for tr in t.tracks] == [0, 0]
+
+
+def test_snapshot_survives_closed_or_failing_pins(ctl, monkeypatch):
+    def broken():
+        raise RuntimeError('GPIO is not in use for PWM')
+    monkeypatch.setattr(type(ctl.track), 'direction_str', property(lambda self: broken()))
+    state = ctl.snapshot()
+    assert state['ok'] is False and 'not in use for PWM' in state['error']
+    monkeypatch.undo()
+    assert ctl.snapshot()['ok'] is True
+    ctl.close()
+    ctl.track.close()
+    assert ctl.snapshot()['ok'] is False
