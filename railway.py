@@ -647,7 +647,7 @@ class Track:
             return False
         if not self.set_speed(speed, direction):
             return False
-        if self.wait_for_sensor(sensor_nr, count, timeout):
+        if self._wait_for_sensor(sensor_nr, count, timeout):
             return self.stop()
         self._log('! Sensor not reached in time: emergency stop', 0)
         self.abort(all_tracks=False)
@@ -658,8 +658,19 @@ class Track:
         """Wait until sensor_nr has been passed count times.
 
         timeout (seconds per pass, default the sensor_timeout setting) limits the
-        wait; returns False when it expires.
+        wait. When it expires a train is probably stuck or derailed, and we can't
+        tell which track it is on, so every track is stopped immediately and
+        False is returned.
         """
+        if self._wait_for_sensor(sensor_nr, count, timeout):
+            return True
+        if self._check_index(sensor_nr, len(self._sensors), 'sensor') is not None:
+            self._log('! Sensor not reached in time: emergency stop of all tracks', 0)
+            self.abort(all_tracks=True)
+        return False
+
+    def _wait_for_sensor(self, sensor_nr, count, timeout):
+        """Wait for count passes. False on a timeout or an invalid sensor; never stops a motor."""
         nr = self._check_index(sensor_nr, len(self._sensors), 'sensor')
         if nr is None:
             return False

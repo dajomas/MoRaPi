@@ -142,3 +142,24 @@ def test_close_stops_and_is_idempotent(make_track):
     t.close()
     t.close()
     assert not t.is_ok()
+
+
+def test_wait_for_sensor_timeout_stops_all_tracks(make_track):
+    t = make_track(tracks=[[24, 23, 25], [27, 22, 17]], sensor_pins=[16])
+    t.set_track(1)
+    assert t.set_speed(0.5, 1, True)
+    t.set_track(0)
+    assert t.set_speed(0.5, 1, True)
+    assert t.wait_for_sensor(0, 1, timeout=0.2) is False
+    assert [tr['speed'] for tr in t.tracks] == [0, 0]
+
+
+def test_wait_for_sensor_timeout_in_program_stops_trains(make_track):
+    from run import run_track
+    t = make_track(sensor_pins=[16], point_pins=[20], sensor_timeout=0.2)
+    ok = run_track().process_commands(t, [['1', 'set_speed', '0.5', 'f', 'true'],
+                                          ['2', 'wait_for_sensor', '0', '1'],
+                                          ['3', 'point_toggle', '0']])
+    assert ok is False
+    assert t.speed == 0
+    assert t.points[0]['status'] == 0     # the rest of the program did not run

@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
-import { store, connect, api } from './morapi'
+import { store, connect, api, setToken } from './morapi'
 import { setSpeed, toggleDirection, stop, emergencyStop } from './throttle'
 import Throttle from './components/Throttle.vue'
 import TrackList from './components/TrackList.vue'
@@ -10,8 +10,14 @@ import ScriptRunner from './components/ScriptRunner.vue'
 import LogPanel from './components/LogPanel.vue'
 
 const showKeys = ref(false)
+const tokenInput = ref('')
 const pendingKey = ref(null) // 'p' waits for a point number, like the curses UI
 const s = computed(() => store.state)
+const ver = computed(() => s.value.version || {})
+// The bundle this page runs; the server reports the bundle it now serves.
+const myBuild = (import.meta.url.match(/assets\/(index-[^/?#]+\.js)/) || [])[1]
+const stale = computed(() => myBuild && ver.value.ui && ver.value.ui !== myBuild)
+const reload = () => window.location.reload()
 
 function onKey(ev) {
   const tag = ev.target.tagName
@@ -46,12 +52,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <div class="title">MoRaPi</div>
         <div class="sub muted">{{ s.name || 'track' }}<span v-if="s.mock"> · simulated GPIO</span></div>
       </div>
+      <div v-if="ver.version" class="version mono" :title="ver.commit ? `MoRaPi ${ver.version}, git commit ${ver.commit}` : `MoRaPi ${ver.version}`">
+        v{{ ver.version }}<span v-if="ver.commit"> · {{ ver.commit }}</span>
+      </div>
     </div>
     <div class="status">
       <span class="pill" :class="store.connected ? 'ok' : 'bad'">
         <i></i>{{ store.connected ? 'Live' : 'Reconnecting…' }}
       </span>
-      <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template></span>
+      <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template>
+        <button class="pillstop" title="Stop the program and slow down to a stop" @click="api.stop()">■ Stop</button>
+      </span>
       <span v-if="pendingKey === 'p'" class="pill">Point number?</span>
       <button class="ghost small" title="Keyboard shortcuts (?)" @click="showKeys = !showKeys">⌨</button>
     </div>
@@ -70,6 +81,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <span><kbd>P</kbd> then <kbd>0</kbd>–<kbd>9</kbd> toggle point</span>
   </div>
 
+  <div v-if="stale" class="banner update">
+    MoRaPi has been updated since this page was opened.
+    <button class="small primary" @click="reload">Reload</button>
+  </div>
+
   <div v-if="store.connected && !s.ok" class="banner">
     The track is not initialised. Check that pigpiod is running and the pins in your config are right, then restart MoRaPi.
   </div>
@@ -82,6 +98,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <ScriptRunner class="a-script" />
     <LogPanel class="a-log" />
   </main>
+
+  <div v-if="store.needToken" class="overlay">
+    <form class="card login" @submit.prevent="setToken(tokenInput.trim()); tokenInput = ''">
+      <h2>API token needed</h2>
+      <p class="muted">This MoRaPi was started with an API token. Enter it to use the dashboard. It's saved in this browser.</p>
+      <input v-model="tokenInput" type="password" autocomplete="current-password" placeholder="Token" autofocus />
+      <button class="primary" :disabled="!tokenInput.trim()">Connect</button>
+    </form>
+  </div>
 
   <transition name="fade">
     <div v-if="store.toast" class="toast" :class="store.toast.kind" @click="store.toast = null">{{ store.toast.text }}</div>
@@ -96,6 +121,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 .brand { display: flex; align-items: center; gap: .7rem; }
 .logo { font-size: 1.8rem; }
+.version {
+  font-size: .72rem; color: var(--muted); padding: .15rem .5rem; border: 1px solid var(--border);
+  border-radius: 999px; margin-left: .3rem; align-self: center; white-space: nowrap;
+}
+.banner.update { background: rgba(76, 154, 255, .12); border-color: rgba(76, 154, 255, .45); display: flex; align-items: center; gap: 1rem; }
 .title { font-weight: 700; font-size: 1.15rem; letter-spacing: .02em; }
 .sub { font-size: .8rem; }
 .status { flex: 1; display: flex; gap: .5rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
@@ -104,6 +134,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap;
   max-width: 22rem; overflow: hidden; text-overflow: ellipsis;
 }
+.pill.busy { padding-right: .25rem; max-width: 30rem; }
+.pillstop { font-size: .72rem; padding: .1rem .5rem; border-radius: 999px; margin-left: .2rem; color: var(--rev); border-color: var(--rev); background: transparent; }
 .pill i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); flex: none; }
 .pill.ok i { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .pill.bad i { background: var(--danger); }
@@ -142,8 +174,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 @media (max-width: 760px) {
   .grid { grid-template-columns: 1fr; grid-template-areas: "th" "tr" "po" "se" "lo" "sc"; padding: .8rem; }
   .top { padding: .6rem .8rem; gap: .6rem; }
-  .sub, .status button { display: none; }
+  .sub, .status button, .version { display: none; }
 }
+.overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(5, 8, 12, .75); backdrop-filter: blur(4px); }
+.login { width: min(92vw, 24rem); display: flex; flex-direction: column; gap: .8rem; }
+.login p { margin: 0; font-size: .9rem; }
+.login input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: .6rem .8rem; }
+.login input:focus { outline: none; border-color: var(--info); }
 .toast {
   position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 20;
   max-width: min(90vw, 36rem); padding: .75rem 1.1rem; border-radius: 12px; white-space: pre-line;
