@@ -11,6 +11,7 @@ import time
 from collections import deque
 
 from run import parse_script, run_track
+from version import __version__, git_commit, ui_build
 
 SCRIPT_EXT = '.scr'
 _SCRIPT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
@@ -35,6 +36,7 @@ class TrackController(object):
         self.debug = debug
         self.mock_factory = mock_factory
         self.scripts_dir = os.path.abspath(scripts_dir) if scripts_dir else None
+        self.version = {'version': __version__, 'commit': git_commit(), 'ui': ui_build()}
 
         self._cond = threading.Condition()
         self._version = 0
@@ -233,7 +235,7 @@ class TrackController(object):
     def snapshot(self):
         t = self.track
         state = {'ok': t.is_ok(), 'name': t.name, 'mock': self.mock_factory is not None,
-                 'server_time': time.time()}
+                 'server_time': time.time(), 'version': self.version}
         if not state['ok']:
             return state
         try:

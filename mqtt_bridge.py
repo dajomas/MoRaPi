@@ -180,7 +180,8 @@ class MqttBridge(object):
 
         b, node = self.base, self.node
         device = {'identifiers': ['morapi_' + node], 'name': 'MoRaPi %s' % self.ctl.track.name,
-                  'manufacturer': 'MoRaPi', 'model': 'Model railway controller'}
+                  'manufacturer': 'MoRaPi', 'model': 'Model railway controller',
+                  'sw_version': self.ctl.version['version'] + (f" ({self.ctl.version['commit']})" if self.ctl.version['commit'] else '')}
         common = {'availability_topic': b + '/status', 'device': device}
         state = {'state_topic': b + '/state'}
 

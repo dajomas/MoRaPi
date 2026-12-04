@@ -7,6 +7,7 @@ import sys
 import textwrap
 
 import daemon
+from version import version_string
 import yaml
 
 from config import SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory, save_config
@@ -35,6 +36,7 @@ def process_args(dargs, argv=None):
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog=textwrap.dedent(help_text))
 
+    parser.add_argument('--version', action='version', version=f'MoRaPi {version_string()}')
     parser.add_argument('-c', '--config', dest='config', metavar='FILE', help=f'Read settings from this YAML file instead of {config_file_name} (see model_track.example.yml)')
     parser.add_argument('--save-config', dest='save_config', metavar='FILE', help='Save the current settings (config file plus command line options) to FILE and exit')
     parser.add_argument('-v', '--v', '--verbose', dest='debug', action='count', default=dargs['debug'], help="increase verbosity, more v's is more output (default: 0)")

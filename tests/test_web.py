@@ -152,3 +152,9 @@ def test_running_job_includes_script_text(client, ctl):
     time.sleep(0.15)
     assert ctl.snapshot()['job']['name'] == 'evening'
     wait_idle(ctl)
+
+
+def test_version_in_state(client):
+    from version import __version__
+    v = client.get('/api/state', headers=AUTH).get_json()['version']
+    assert v['version'] == __version__ and v['ui'].startswith('index-')
