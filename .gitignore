@@ -1,3 +1,4 @@
 __pycache__/
 model_track.yml
 /*.scr
+.pytest_cache/
