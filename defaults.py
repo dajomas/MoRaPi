@@ -48,7 +48,8 @@ help_text = """--script and --program command format:
                         point_state_0, point_state_1, point_toggle,
                         set_track, on, off,
                         stop, force_stop, stop_all,
-                        add_track, add_sensor, add_point
+                        add_track, add_sensor, add_point,
+                        start_section, wait_section, wait_sections
         <OPTION>    Each command requires specific options ([...] is optional):
                     set_speed:          <SPEED> <DIRECTION> [<FORCE>]
                     run_for:            <SPEED> <DIRECTION> <DURATION>
@@ -66,6 +67,9 @@ help_text = """--script and --program command format:
                     add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>] [<NAME>]
                     add_sensor          <SENSOR PIN>
                     add_point           <POINT PIN>
+                    start_section       <SECTION> (start a section, the program goes on)
+                    wait_section        <SECTION> (wait until that section is done)
+                    wait_sections       no options (wait until every started section is done)
                     Where:
                         SPEED       float value between 0 (stop) and 1 (full speed)
                         DIRECTION   -1,back,b,reverse,r (backwards),
@@ -86,6 +90,20 @@ help_text = """--script and --program command format:
                         NAME        Name for the new track (not a number)
                         SENSOR PIN  GPIO number of the sensor pin
                         POINT PIN   GPIO number of the point pin
+                        SECTION     Name of a section (see below)
+
+    Parallel sections (scripts only): a line [section <NAME> <TRACK>] starts a section,
+    the commands below it (with their own order numbers) belong to it. The main program
+    (the commands before the first section) starts it with start_section; it then runs
+    alongside the main program and other sections. Rules:
+        - every speed command in a section drives the section's TRACK (number or name);
+          set_track, add_* and stop_all can't be used in a section
+        - two sections can't use the same track, and the main program can't drive a
+          track while its section runs
+        - a point used in a section can't be used anywhere else
+        - when a section or the main program fails, every section stops; a sensor
+          timeout is an emergency stop of all tracks
+        - the program ends when the main program and all its sections are done
                         """
 
 presets = [

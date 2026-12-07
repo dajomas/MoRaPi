@@ -166,6 +166,8 @@ class Track:
         self._abort_event = threading.Event()
         self._abort_gen = 0
         self._busy = 0
+        self._busy_lock = threading.Lock()
+        self._parallel = 0            # number of running parallel sections
         self._tls = threading.local()
 
         if help:
@@ -202,8 +204,15 @@ class Track:
         return self._name
 
     @property
+    def _cur(self):
+        """The track commands act on: the section's own track inside a parallel
+        section, otherwise the active track."""
+        track = getattr(self._tls, 'track', None)
+        return self._current if track is None else track
+
+    @property
     def _motor(self):
-        return self._tracks[self._current]['motor'] if self._current is not None else None
+        return self._tracks[self._cur]['motor'] if self._cur is not None else None
 
     @property
     def speed(self) -> float:
@@ -262,7 +271,7 @@ class Track:
 
     @property
     def use_enable_pin(self) -> bool:
-        return self._current is not None and self._tracks[self._current]['enable_dev'] is not None
+        return self._cur is not None and self._tracks[self._cur]['enable_dev'] is not None
 
     @property
     def tracks(self) -> list:
@@ -480,12 +489,52 @@ class Track:
 
     # ------------------------------------------------------------------ command plumbing
 
+    def _add_busy(self, delta):
+        with self._busy_lock:
+            self._busy += delta
+
+    @contextmanager
+    def parallel_session(self, track_nr):
+        """Run commands in this thread on track track_nr, alongside the program that
+        holds the session() and started it. Speed commands in it act on track_nr
+        only; set_track must not be used. abort()/cancel() interrupt it like any
+        other command. Raises Aborted when interrupted."""
+        if getattr(self._tls, 'depth', 0):
+            raise RuntimeError('parallel_session() must run on its own thread')
+        nr = self.track_number(track_nr)
+        if nr is None:
+            raise TrackError(f'invalid track: {track_nr}')
+        if self._abort_event.is_set():
+            raise Aborted()
+        self._tls.parallel, self._tls.track, self._tls.depth = True, nr, 1
+        self._add_busy(1)
+        with self._busy_lock:
+            self._parallel += 1
+        try:
+            yield self
+        finally:
+            with self._busy_lock:
+                self._parallel -= 1
+            self._add_busy(-1)
+            self._tls.parallel, self._tls.track, self._tls.depth = False, None, 0
+
     @contextmanager
     def session(self):
         """Run a group of commands as one command: abort()/cancel() stops all of them.
 
         Raises Aborted when interrupted.
         """
+        if getattr(self._tls, 'parallel', False):
+            # Inside a parallel section: no lock (the program that started it holds it)
+            if self._abort_event.is_set():
+                raise Aborted()
+            depth = self._tls.depth
+            self._tls.depth = depth + 1
+            try:
+                yield self
+            finally:
+                self._tls.depth = depth
+            return
         with self._abort_lock:
             generation = self._abort_gen
         with self._motion_lock:
@@ -498,11 +547,11 @@ class Track:
             elif self._abort_event.is_set():
                 raise Aborted()
             self._tls.depth = depth + 1
-            self._busy += 1
+            self._add_busy(1)
             try:
                 yield self
             finally:
-                self._busy -= 1
+                self._add_busy(-1)
                 self._tls.depth = depth
 
     def _sleep(self, seconds):
@@ -548,7 +597,7 @@ class Track:
     def _is_enabled(self):
         if not self.use_enable_pin:
             return True
-        return bool(self._tracks[self._current]['enable_dev'].value)
+        return bool(self._tracks[self._cur]['enable_dev'].value)
 
     def _check_index(self, value, count, what):
         try:
@@ -637,14 +686,14 @@ class Track:
         """Switch the enable pin of the current track on (if it has one)."""
         if self.use_enable_pin and not self._is_enabled():
             self._log('Turn track on', 1)
-            self._tracks[self._current]['enable_dev'].on()
+            self._tracks[self._cur]['enable_dev'].on()
         return True
 
     def off(self):
         """Switch the enable pin of the current track off (if it has one)."""
         if self.use_enable_pin and self._is_enabled():
             self._log('Turn track off', 1)
-            self._tracks[self._current]['enable_dev'].off()
+            self._tracks[self._cur]['enable_dev'].off()
         return True
 
     # ------------------------------------------------------------------ public: motion
@@ -664,7 +713,7 @@ class Track:
         speed = min(max(speed, 0.0), self._max_speed)
         target = round(speed * direction, 3)
         self._log(f'Set speed {speed:.0%}; direction: {self._DIRECTION_NAMES[direction]}', 2)
-        self._ramp(self._current, target, force)
+        self._ramp(self._cur, target, force)
         return True
 
     def stop(self, force=0):
@@ -672,7 +721,7 @@ class Track:
         and interrupts the running command."""
         if force == self.FORCE_STOP or force is True:
             if getattr(self._tls, 'depth', 0):
-                self._hard_stop([self._current])     # inside a program: stop, keep running it
+                self._hard_stop([self._cur])     # inside a program: stop, keep running it
             else:
                 self.abort(all_tracks=False)
             return True
@@ -680,7 +729,7 @@ class Track:
 
     @_abortable
     def _soft_stop(self):
-        self._ramp(self._current, 0.0)
+        self._ramp(self._cur, 0.0)
         return True
 
     @_abortable
@@ -700,6 +749,13 @@ class Track:
                 step = min(abs(current), self._speed_change)
                 self._apply(nr, round(current - step * (1 if current > 0 else -1), 3))
             self._sleep(self._acc_delay)
+
+    @_abortable
+    def wait_until(self, condition):
+        """Wait until condition() is true. Returns False when interrupted."""
+        while not condition():
+            self._sleep(_POLL_INTERVAL)
+        return True
 
     @_abortable
     def pause(self, delay):
@@ -724,8 +780,10 @@ class Track:
             return False
         if self._wait_for_sensor(sensor_nr, count, timeout):
             return self.stop()
-        self._log('! Sensor not reached in time: emergency stop', 0)
-        self.abort(all_tracks=False)
+        # With parallel sections running, a stuck train may block another one (on a crossing)
+        all_tracks = self._parallel > 0
+        self._log('! Sensor not reached in time: emergency stop' + (' of all tracks' if all_tracks else ''), 0)
+        self.abort(all_tracks=all_tracks)
         return False
 
     @_abortable
@@ -775,7 +833,7 @@ class Track:
     def abort(self, all_tracks=True):
         """Emergency stop: interrupt the running command and stop motors immediately."""
         self.cancel()
-        self._hard_stop(range(len(self._tracks)) if all_tracks else [self._current])
+        self._hard_stop(range(len(self._tracks)) if all_tracks else [self._cur])
         self._log('! Emergency stop' + (' (all tracks)' if all_tracks else ''), 0)
         return True
 
