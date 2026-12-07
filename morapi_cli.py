@@ -4,7 +4,7 @@
 Only needs Python 3, so it also works from cron on another machine.
 
 Examples:
-    morapi_cli.py run demo                 # run scripts/demo.scr on the Pi
+    morapi_cli.py run demo                 # run scripts/demo.scr (or demo.yml) on the Pi
     morapi_cli.py run --file evening.scr   # send a local script file
     morapi_cli.py run --text "1 run_for 0.5 f 10"
     morapi_cli.py run demo --wait          # wait until it's done; exit code 1 if it failed
