@@ -104,6 +104,22 @@ help_text = """--script and --program command format:
         - when a section or the main program fails, every section stops; a sensor
           timeout is an emergency stop of all tracks
         - the program ends when the main program and all its sections are done
+
+    YAML scripts: a script with a top-level steps: and/or sections: key is read as YAML.
+    Steps run in list order (no order numbers). A step is a command, a command line
+    without order number, or "command: options" with the options as one value, a list
+    in the order above or a mapping by option name (lower case, _ for spaces):
+        steps:
+          - point_state_1: 0
+          - start_section: yard
+          - wait_sections
+        sections:
+          yard:
+            track: Yard
+            steps:
+              - run_until: {speed: 0.4, direction: forward, sensor: 1}
+              - run_for: [0.3, reverse, 5]
+              - pause 2
                         """
 
 presets = [

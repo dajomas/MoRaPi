@@ -95,7 +95,7 @@ async function toggleHelp() {
 function load(ev) {
   const f = ev.target.files[0]
   if (!f) return
-  f.text().then((t) => { script.value = t; name.value = f.name.replace(/\.scr$/, '') })
+  f.text().then((t) => { script.value = t; name.value = f.name.replace(/\.(scr|ya?ml)$/, '') })
   ev.target.value = ''
 }
 
@@ -103,7 +103,7 @@ function download() {
   const blob = new Blob([script.value.endsWith('\n') ? script.value : script.value + '\n'], { type: 'text/plain' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = (name.value.trim() || 'program') + '.scr'
+  a.download = (name.value.trim() || 'program') + (/^(steps|sections)\s*:/m.test(script.value) ? '.yml' : '.scr')
   a.click()
   URL.revokeObjectURL(a.href)
 }
@@ -160,9 +160,9 @@ function download() {
       <input v-model="name" class="name mono" placeholder="name" aria-label="Script name" />
       <button :disabled="!script.trim() || !name.trim()" title="Save in the scripts folder on the Pi" @click="saveToPi">Save to Pi</button>
       <span class="spacer"></span>
-      <button class="ghost small" title="Load a .scr file from this computer" @click="fileInput.click()">Import</button>
-      <button class="ghost small" :disabled="!script.trim()" title="Download as .scr" @click="download">Export</button>
-      <input ref="fileInput" type="file" accept=".scr,.txt,text/plain" hidden @change="load" />
+      <button class="ghost small" title="Load a .scr or .yml script from this computer" @click="fileInput.click()">Import</button>
+      <button class="ghost small" :disabled="!script.trim()" title="Download as .scr (or .yml for a YAML script)" @click="download">Export</button>
+      <input ref="fileInput" type="file" accept=".scr,.yml,.yaml,.txt,text/plain" hidden @change="load" />
     </div>
     <p class="muted hint">Programs run after anything already queued. Stop program cancels the running program and slows the train down to a stop; After this step lets the current step finish first. The emergency stop cuts power at once.
       Saved scripts can also be started with <span class="mono">morapi_cli.py run &lt;name&gt;</span> or over MQTT.</p>

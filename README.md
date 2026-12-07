@@ -82,6 +82,32 @@ A script can drive several tracks at the same time with sections. A section star
 * Stop and Emergency stop act on all sections; Stop after step lets every section finish its current step.
 * The program ends when the main program and every section it started are done. See `scripts/parallel_demo.scr`.
 
+## YAML scripts
+
+Scripts can also be written in YAML, next to the `.scr` format. A script with a top-level `steps:` or `sections:` key is read as YAML, wherever it comes from: `.yml`/`.yaml` files in the scripts folder, `--script`, the dashboard editor, `morapi_cli.py run --file`, the API or MQTT.
+
+```yaml
+steps:                        # the main program, runs top to bottom (no order numbers)
+  - point_state_1: 0
+  - start_section: main
+  - start_section: yard
+  - wait_sections
+
+sections:
+  main:
+    track: Main line
+    steps:
+      - run_until: {speed: 0.6, direction: forward, sensor: 0, count: 3}
+  yard:
+    track: Yard
+    steps:
+      - run_until: [0.4, f, 1]      # options in the order of the help text
+      - point_toggle: 1
+      - pause 2                     # or a .scr line without its order number
+```
+
+Options by name use the names from `--help` in lower case (`speed`, `direction`, `duration`, `sensor`, `count`, `point`, `track`, `force`, ...). Errors name the line in the file. A script saved from the dashboard is stored as `.yml` when it is YAML; it replaces a `.scr` script with the same name. See `scripts/parallel_demo_yaml.yml`.
+
 ## Web dashboard
 
 Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.
