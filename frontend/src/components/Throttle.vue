@@ -26,7 +26,7 @@ function commitSlider() {
 
 <template>
   <section class="card throttle">
-    <h2>Throttle <span class="muted">· track {{ s.active_track ?? '–' }}</span></h2>
+    <h2>Throttle <span class="muted">· {{ s.active_track_name ?? (s.active_track != null ? `track ${s.active_track}` : '–') }}</span></h2>
 
     <div class="gauge">
       <svg viewBox="0 0 200 175">

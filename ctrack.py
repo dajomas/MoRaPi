@@ -132,8 +132,8 @@ class cTrack:
             return
         win.erase()
         put = self._put
-        put(win, 2, 2, "Track  Speed  Direction    Reverse   S   Forward")
-        put(win, 3, 2, "-----  -----  -----------  ---------------------")
+        put(win, 2, 2, "Track  Speed  Direction    Reverse   S   Forward    Name")
+        put(win, 3, 2, "-----  -----  -----------  ---------------------  ----")
         row = 4
         for nr, one_track in enumerate(self._track.tracks):
             bars = '=' * max(int(round(one_track['speed'] * 10)) - 1, 0)
@@ -148,6 +148,8 @@ class cTrack:
             put(win, row, 29, graph[:10], curses.color_pair(1))
             put(win, row, 39, graph[10], curses.color_pair(2))
             put(win, row, 40, graph[11:], curses.color_pair(3))
+            if one_track.get('name'):
+                put(win, row, 52, one_track['name'][:20])
             row += 1
         stats = self._track.sensor_stats
         if stats:

@@ -3,7 +3,7 @@ import textwrap
 from cmd import Cmd
 
 from defaults import help_text
-from run import COMMANDS, parse_script, run_track, usage
+from run import COMMANDS, parse_script, run_track, split_command, usage
 
 
 class iTrack(Cmd):
@@ -42,7 +42,7 @@ class iTrack(Cmd):
             print(f'\n* Passing sensor: {nr} (GPIO{self.track.sensors[nr]})')
 
     def _process_command(self, inp, cmd):
-        cmd_list = [[0, cmd] + inp.split()]
+        cmd_list = [[0, cmd] + split_command(inp)]
         if self.debug > 1:
             print(cmd_list)
         self._run.process_commands(self.track, cmd_list, self.debug)

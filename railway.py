@@ -128,7 +128,7 @@ class Track:
                  max_speed=MAX_SPEED, steps=10, ctime=5,
                  sensor_pins=None, point_pins=None, servos=None,
                  sensor_bounce_time=0.05, sensor_holdoff=1.0, sensor_timeout=None,
-                 debug=0, help=False):
+                 track_names=None, debug=0, help=False):
 
         self._log = DebugOutput(debug, 'morapi.track')
         self._name = name
@@ -177,8 +177,12 @@ class Track:
 
         try:
             self._init_pin_factories(pin_factories)
-            for spec in tracks:
-                self._add_track(self._parse_track(spec))
+            track_names = list(track_names or [])
+            for nr, spec in enumerate(tracks):
+                conf = self._parse_track(spec)
+                if nr < len(track_names) and track_names[nr] not in (None, ''):
+                    conf['name'] = self._check_track_name(track_names[nr])
+                self._add_track(conf)
             for spec in sensor_pins or []:
                 self._add_sensor(self._parse_simple_pin(spec, 'sensor'))
             for spec in point_pins or []:
@@ -220,6 +224,37 @@ class Track:
     @property
     def active_track(self):
         return self._current
+
+    @property
+    def active_track_name(self) -> str:
+        """Name of the active track ('Track <nr>' when it has none), or None."""
+        return None if self._current is None else self.track_label(self._current)
+
+    @property
+    def track_names(self) -> list:
+        """The configured track names, None for a track without one."""
+        return [track['name'] for track in self._tracks]
+
+    def track_label(self, track_nr):
+        """Name of track track_nr, or 'Track <nr>' when it has none."""
+        name = self._tracks[track_nr]['name']
+        return name if name else f'Track {track_nr}'
+
+    def track_number(self, track):
+        """Return the number of a track given by number or by name (case-insensitive), or None."""
+        if isinstance(track, bool):
+            return None
+        if isinstance(track, int) or (isinstance(track, float) and track.is_integer()):
+            nr = int(track)
+            return nr if 0 <= nr < len(self._tracks) else None
+        text = str(track).strip()
+        if text.isdigit():
+            nr = int(text)
+            return nr if 0 <= nr < len(self._tracks) else None
+        for nr, conf in enumerate(self._tracks):
+            if conf['name'] and conf['name'].casefold() == text.casefold():
+                return nr
+        return None
 
     @property
     def max_speed(self) -> float:
@@ -290,13 +325,30 @@ class Track:
             raise TrackError(f'duplicate pin GPIO{pin} ({what}, pin factory {pin_factory!r})')
         self._used_pins.add(key)
 
+    def _check_track_name(self, name):
+        """Return name as a clean track name. Names may not be a number (that would be
+        ambiguous in set_track) and must be unique, ignoring case."""
+        if name is None:
+            return None
+        name = ' '.join(str(name).split())
+        if not name:
+            return None
+        if name.isdigit():
+            raise TrackError(f'track name {name!r} can not be a number')
+        for nr, conf in enumerate(self._tracks):
+            if conf['name'] and conf['name'].casefold() == name.casefold():
+                raise TrackError(f'track name {name!r} is already used by track {nr}')
+        return name
+
     def _parse_track(self, spec):
         """Accept [fwd, rev], [fwd, rev, enable], [fwd, rev, 'factory'],
-        [fwd, rev, enable, 'factory'] or a dict with those keys."""
+        [fwd, rev, enable, 'factory'] or a dict with those keys plus an optional name."""
+        name = None
         if isinstance(spec, dict):
             fwd, rev = spec.get('fwd'), spec.get('rev')
             enable = spec.get('enable')
             pin_factory = spec.get('pin_factory') or 'default'
+            name = spec.get('name')
         elif isinstance(spec, (list, tuple)) and len(spec) >= 2:
             fwd, rev = spec[0], spec[1]
             enable, pin_factory = None, 'default'
@@ -312,6 +364,7 @@ class Track:
             'rev': _as_pin(rev, 'reverse pin'),
             'enable': None if enable is None else _as_pin(enable, 'enable pin'),
             'pin_factory': pin_factory,
+            'name': self._check_track_name(name),
         }
 
     def _parse_simple_pin(self, spec, what):
@@ -363,7 +416,8 @@ class Track:
         pins = [conf['fwd'], conf['rev']] + ([conf['enable']] if conf['enable'] is not None else [])
         for pin in pins:
             self._claim_pin(pin, conf['pin_factory'], f'track {nr}')
-        self._log(f"* Initializing track {nr} on pins GPIO{conf['fwd']} and GPIO{conf['rev']}", 0)
+        label = f" ({conf['name']})" if conf.get('name') else ''
+        self._log(f"* Initializing track {nr}{label} on pins GPIO{conf['fwd']} and GPIO{conf['rev']}", 0)
         conf['motor'] = Motor(conf['fwd'], conf['rev'], pin_factory=factory, pwm=True)
         conf['enable_dev'] = None
         if conf['enable'] is not None:
@@ -508,10 +562,11 @@ class Track:
 
     # ------------------------------------------------------------------ public: setup
 
-    def add_track(self, fwd_pin=None, rev_pin=None, enable_pin=None, pin_factory='default'):
+    def add_track(self, fwd_pin=None, rev_pin=None, enable_pin=None, pin_factory='default', name=None):
         """Add a track segment after initialisation. Returns its number, or None on error."""
         return self._try_add(self._add_track, self._parse_track,
-                             [fwd_pin, rev_pin, enable_pin, pin_factory], 'track')
+                             {'fwd': fwd_pin, 'rev': rev_pin, 'enable': enable_pin,
+                              'pin_factory': pin_factory, 'name': name}, 'track')
 
     def add_sensor(self, sensor_pin=None):
         """Add a sensor after initialisation. Returns its number, or None on error."""
@@ -548,9 +603,11 @@ class Track:
         return not self._closed and self._current is not None
 
     def set_track(self, track_nr=0):
-        """Make track_nr the track that speed commands act on. Other tracks keep running."""
-        nr = self._check_index(track_nr, len(self._tracks), 'track number')
+        """Make a track (by number or name) the track that speed commands act on.
+        Other tracks keep running."""
+        nr = self.track_number(track_nr)
         if nr is None:
+            self._log(f'Invalid track: {track_nr}', 0)
             return False
         self._current = nr
         if self.use_enable_pin:
@@ -772,6 +829,8 @@ class Track:
         speed = abs(value)
         direction = 0 if speed == 0 else (1 if value > 0 else -1)
         return {
+            'name': track['name'],
+            'label': self.track_label(track_nr),
             'value': value,
             'forward_pin': track['fwd'],
             'reverse_pin': track['rev'],
@@ -801,7 +860,8 @@ class Track:
         log('Current stats:')
         log('  Available tracks:')
         for nr, track in enumerate(self.tracks):
-            log(f'    track: {nr}' + (' (active)' if nr == self._current else ''))
+            log(f'    track: {nr}' + (f" ({track['name']})" if track['name'] else '')
+                + (' (active)' if nr == self._current else ''))
             log(f"      Forward GPIO pin: {track['forward_pin']}")
             log(f"      Reverse GPIO pin: {track['reverse_pin']}")
             if track['enable_pin'] is not None:
@@ -872,7 +932,9 @@ class Track:
                 pin_fwd is the gpio pin# for forward (default=17)
                 pin_rev is the gpio pin# for backward (default=18)
                 tracks is a list of [fwd, rev], [fwd, rev, enable] or [fwd, rev, enable, pin_factory]
+                    or {fwd:, rev:, enable:, pin_factory:, name:}
                     if empty, pin_fwd, pin_rev and pin_enable will be used
+                track_names is a list of names for the tracks, in track order (overrides a name in tracks)
                 max_speed is the highest allowed speed setting (default=1)
                 steps is the number of steps taken to accelerate from 0 to max_speed and
                     to decelerate from max_speed to 0
@@ -911,7 +973,7 @@ class Track:
                 t.point_toggle(<point_nr>)
 
             > Add another track, sensor or point after initialization
-                t.add_track(<forward pin>, <reverse pin>[, <enable pin>])
+                t.add_track(<forward pin>, <reverse pin>[, <enable pin>][, name=<name>])
                 t.add_sensor(<sensor pin>)
                 t.add_point(<point pin>)
 
@@ -924,8 +986,8 @@ class Track:
 
             > Show current settings
                 t.show_settings()
-            > Select the track that speed commands act on
-                t.set_track(<track_nr>)
+            > Select the track that speed commands act on (by number or name)
+                t.set_track(<track_nr or name>)
             > Turn track on/off if an enable pin is used
                 t.on()
                 t.off()

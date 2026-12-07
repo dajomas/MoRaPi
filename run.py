@@ -8,6 +8,7 @@ All commands are defined once in COMMANDS, which is used both to check a
 program and to run it.
 """
 import queue
+import shlex
 import threading
 from collections import namedtuple
 from time import localtime, strftime
@@ -42,6 +43,25 @@ def _non_negative_float(value):
     return number
 
 
+def _track_ref(value):
+    """A track number or a track name (checked against the layout when it runs)."""
+    if isinstance(value, bool):
+        raise ValueError(f'invalid track: {value}')
+    if isinstance(value, (int, float)) or str(value).strip().isdigit():
+        return _non_negative_int(value)
+    name = ' '.join(str(value).split())
+    if not name:
+        raise ValueError('track name is empty')
+    return name
+
+
+def _track_name(value):
+    name = ' '.join(str(value).split())
+    if not name or name.isdigit():
+        raise ValueError(f'invalid track name: {value!r}')
+    return name
+
+
 Option = namedtuple('Option', 'name parse required default')
 
 
@@ -59,7 +79,7 @@ POINT = _opt('POINT', _non_negative_int)
 Command = namedtuple('Command', 'options run')
 
 COMMANDS = {
-    'set_track':       Command([_opt('TRACK', _non_negative_int)], lambda t, a: t.set_track(*a)),
+    'set_track':       Command([_opt('TRACK', _track_ref)], lambda t, a: t.set_track(*a)),
     'set_speed':       Command([SPEED, DIRECTION, _opt('FORCE', parse_bool, False, False)],
                                lambda t, a: t.set_speed(*a)),
     'run_for':         Command([SPEED, DIRECTION, DURATION], lambda t, a: t.run_for(*a)),
@@ -75,8 +95,9 @@ COMMANDS = {
     'force_stop':      Command([], lambda t, a: t.stop(t.FORCE_STOP)),
     'stop_all':        Command([], lambda t, a: t.stop_tracks()),
     'add_track':       Command([_opt('FORWARD PIN', _non_negative_int), _opt('REVERSE PIN', _non_negative_int),
-                                _opt('ENABLE PIN', _non_negative_int, False, None)],
-                               lambda t, a: t.add_track(*a) is not None),
+                                _opt('ENABLE PIN', _non_negative_int, False, None),
+                                _opt('NAME', _track_name, False, None)],
+                               lambda t, a: t.add_track(a[0], a[1], a[2], name=a[3]) is not None),
     'add_sensor':      Command([_opt('SENSOR PIN', _non_negative_int)], lambda t, a: t.add_sensor(*a) is not None),
     'add_point':       Command([_opt('POINT PIN', _non_negative_int)], lambda t, a: t.add_point(*a) is not None),
 }
@@ -93,13 +114,22 @@ def usage(name):
     return ' '.join(parts)
 
 
+def split_command(line):
+    """Split one command line into words. Quotes group words, so a track name with
+    spaces can be written as set_track "Main line"."""
+    try:
+        return shlex.split(line)
+    except ValueError:      # unbalanced quote: fall back to plain words
+        return line.split()
+
+
 def parse_script(text):
     """Split script text into command lists, skipping empty lines and # comments."""
     commands = []
     for line in text.splitlines():
         line = line.strip()
         if line and not line.startswith('#'):
-            commands.append(line.split())
+            commands.append(split_command(line))
     return commands
 
 

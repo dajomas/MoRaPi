@@ -14,11 +14,11 @@ const s = computed(() => store.state)
         <div class="num">{{ i }}</div>
         <div class="info">
           <div class="name">
-            Track {{ i }}
+            {{ t.label || `Track ${i}` }}
             <span v-if="i === s.active_track" class="badge">driving</span>
           </div>
           <div class="muted mono pins">
-            fwd {{ t.forward_pin }} · rev {{ t.reverse_pin }}<template v-if="t.enable_pin != null"> · en {{ t.enable_pin }}</template>
+            <template v-if="t.name">track {{ i }} · </template>fwd {{ t.forward_pin }} · rev {{ t.reverse_pin }}<template v-if="t.enable_pin != null"> · en {{ t.enable_pin }}</template>
           </div>
         </div>
         <div class="bar" :title="`${Math.round(t.speed * 100)}% ${t.direction_str}`">

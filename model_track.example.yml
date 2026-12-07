@@ -12,6 +12,8 @@ model_track:
   tracks:                      # [fwd, rev], [fwd, rev, enable] or [fwd, rev, enable, pin_factory]
     - [27, 22, 17]
     - [24, 23, 25]
+    # or as a dict with a name: {fwd: 9, rev: 11, enable: 10, name: Yard}
+  track_names: [Main line, Branch line]   # optional, in track order; use them in set_track instead of the number
   sensor_pins: [16]            # pin, [pin, pin_factory] or {pin: 16, pin_factory: shed}
   sensor_bounce_time: 0.05     # debounce in seconds
   sensor_holdoff: 1.0          # ignore repeat triggers within this many seconds (gaps between carriages)
