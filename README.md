@@ -55,6 +55,33 @@ Names must be unique and can't be a plain number.
 python3 model_track.py --preset 0 --preset 1 --track-name "Main line" --track-name Branch -f web
 ```
 
+## Parallel sections
+
+A script can drive several tracks at the same time with sections. A section starts with a `[section NAME TRACK]` line and has its own order numbers. The main program (the lines before the first section) starts it with `start_section NAME` and goes on right away; `wait_section NAME` or `wait_sections` waits for sections to finish.
+
+```
+1 point_state_1 0
+2 start_section main
+3 start_section yard
+4 wait_sections
+5 stop_all
+
+[section main "Main line"]
+1 run_until 0.6 f 0 3
+
+[section yard Yard]
+1 run_until 0.4 f 1
+2 point_toggle 1
+3 run_for 0.3 r 5
+```
+
+* Speed commands in a section drive the section's own track. `set_track`, `add_track` and `stop_all` can't be used in one.
+* Two sections can't use the same track, and the main program can't drive a track while its section runs.
+* A point used in a section can't be used by another section or the main program.
+* If a section or the main program fails, every section stops and the trains slow down. A sensor timeout is an emergency stop of all tracks, since a stuck train may be on a crossing.
+* Stop and Emergency stop act on all sections; Stop after step lets every section finish its current step.
+* The program ends when the main program and every section it started are done. See `scripts/parallel_demo.scr`.
+
 ## Web dashboard
 
 Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.

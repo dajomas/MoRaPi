@@ -1,0 +1,16 @@
+# Two trains at the same time: each section drives its own track.
+# Adjust the track names/numbers, sensors and points to your layout.
+1 start_section main
+2 start_section yard
+3 wait_sections
+4 stop_all
+
+[section main 0]
+1 set_speed 0.5 forward
+2 pause 10
+3 stop
+
+[section yard 1]
+1 run_for 0.3 reverse 5
+2 pause 2
+3 run_for 0.3 forward 5

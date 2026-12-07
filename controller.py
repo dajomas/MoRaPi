@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from run import parse_script, run_track
+from run import parse_script, program_section_tracks, run_track
 from version import __version__, git_commit, ui_build
 
 SCRIPT_EXT = '.scr'
@@ -55,6 +55,7 @@ class TrackController(object):
         self._validator = run_track(0)
         self._validator.bind_debug(lambda msg: None)
         self._runner.bind_debug(self.log)
+        self._runner.bind_sections(self.notify)
         track.bind_debug(self.log)
         track.bind_sensors(self._on_sensor)
         track.bind_speed(lambda *a: self.notify())
@@ -216,6 +217,10 @@ class TrackController(object):
         if callable(cmd_list):
             return None
         tracks = {self.track.active_track}
+        for ref in program_section_tracks(cmd_list):
+            nr = self.track.track_number(ref)
+            if nr is not None:
+                tracks.add(nr)
         for cmd in cmd_list:
             if len(cmd) > 2 and str(cmd[1]) == 'set_track':
                 nr = self.track.track_number(cmd[2])
@@ -310,6 +315,7 @@ class TrackController(object):
         state.update({
             'active_track': t.active_track,
             'active_track_name': t.active_track_name,
+            'sections': self._runner.sections(),
             'tracks': t.tracks,
             'speed': t.speed,
             'direction': t.direction,
