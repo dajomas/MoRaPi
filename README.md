@@ -41,6 +41,20 @@ python3 model_track.py --preset 0 --preset 1 -s 16 -p 20 --name "Main line" --sa
 python3 model_track.py -c main.yml -f web --daemon
 ```
 
+## Track names
+
+Tracks can have names, which show up in the dashboard, the curses UI and Home Assistant, and can be used instead of the track number in scripts.
+
+* In the config file, add a `track_names` list in track order (`track_names: [Main line, Branch line]`, use `null` to skip a track), or write a track as a dict with a name: `{fwd: 9, rev: 11, enable: 10, name: Yard}`.
+* On the command line, `--track-name NAME` names the next track (the first one is track 0) and `--track-name NR=NAME` names track NR. Command line names replace the config file's name for that track, and `--save-config` saves them.
+* In a script, `set_track Branch` or `set_track "Main line"` (quotes for a name with spaces; names are not case-sensitive), and `add_track 5 6 "" Yard` adds a named track without an enable pin.
+
+Names must be unique and can't be a plain number.
+
+```bash
+python3 model_track.py --preset 0 --preset 1 --track-name "Main line" --track-name Branch -f web
+```
+
 ## Web dashboard
 
 Run `python3 model_track.py -f web` (plus your usual track options) and open `http://<your-pi>:5000/` in a browser, on a laptop or a phone.

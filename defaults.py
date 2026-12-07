@@ -63,7 +63,7 @@ help_text = """--script and --program command format:
                     stop:               no options (slow down to a stop)
                     force_stop:         no options (immediate stop)
                     stop_all:           no options (slow every track down to a stop)
-                    add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>]
+                    add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>] [<NAME>]
                     add_sensor          <SENSOR PIN>
                     add_point           <POINT PIN>
                     Where:
@@ -77,11 +77,13 @@ help_text = """--script and --program command format:
                                     0-based so the first --sensor option is sensor 0
                         POINT       Point number as defined by the --point options.
                                     0-based so the first --point option is POINT 0
-                        TRACK       Track number, 0-based
+                        TRACK       Track number (0-based) or track name. Put a name
+                                    with spaces in quotes: set_track "Main line"
                         COUNT       Number of times the sensor should be triggered (default 1)
                         FORWARD PIN GPIO number of the forward pin
                         REVERSE PIN GPIO number of the reverse pin
                         ENABLE PIN  GPIO number of the enable pin
+                        NAME        Name for the new track (not a number)
                         SENSOR PIN  GPIO number of the sensor pin
                         POINT PIN   GPIO number of the point pin
                         """
@@ -113,6 +115,7 @@ default_args = {
     'pin_rev': 18,
     'pin_enable': None,
     'tracks': [],
+    'track_names': [],
     'sensor_pins': [],
     'sensor_bounce_time': 0.05,
     'sensor_holdoff': 1.0,

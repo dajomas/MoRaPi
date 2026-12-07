@@ -207,6 +207,9 @@ class MqttBridge(object):
                                         icon='mdi:swap-horizontal'))
         cfg('sensor', 'active_track', dict(state, name='Active track', value_template='{{ value_json.active_track }}',
                                            icon='mdi:train'))
+        cfg('sensor', 'active_track_name', dict(state, name='Active track name',
+                                                value_template='{{ value_json.active_track_name }}',
+                                                icon='mdi:train'))
         cfg('sensor', 'job', dict(state, name='Running', value_template="{{ value_json.busy or 'idle' }}",
                                   icon='mdi:script-text-play'))
         cfg('binary_sensor', 'busy', dict(state, name='Busy', value_template='{{ value_json.running }}',

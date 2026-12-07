@@ -218,11 +218,8 @@ class TrackController(object):
         tracks = {self.track.active_track}
         for cmd in cmd_list:
             if len(cmd) > 2 and str(cmd[1]) == 'set_track':
-                try:
-                    nr = int(cmd[2])
-                except (TypeError, ValueError):
-                    continue
-                if 0 <= nr < len(self.track.tracks):
+                nr = self.track.track_number(cmd[2])
+                if nr is not None:
                     tracks.add(nr)
         return tracks
 
@@ -312,6 +309,7 @@ class TrackController(object):
             busy, queued, last_job = self._busy, self._queued, self._last_job
         state.update({
             'active_track': t.active_track,
+            'active_track_name': t.active_track_name,
             'tracks': t.tracks,
             'speed': t.speed,
             'direction': t.direction,
