@@ -69,7 +69,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--duration', dest='duration', type=float, default=dargs['duration'], help=f"duration in seconds, for run_for only (default: {dargs['duration']})")
     parser.add_argument('--count', dest='count', type=int, default=dargs['count'], help=f"Number of time the sensor should be passed before triggering, for run_until only (default: {dargs['count']})")
 
-    parser.add_argument('--script', dest='script', type=argparse.FileType('r'), help='scriptfile containing a command per line. (See explanation below)')
+    parser.add_argument('--script', dest='script', type=argparse.FileType('r'), help='script file: a command per line, or a YAML script (See explanation below)')
     parser.add_argument('--program', nargs='*', action='append', dest='cmd_options', help='run set_speed, run_for or run_until with options. (See explanation below)')
     parser.add_argument('--save', dest='file', type=argparse.FileType('w'), help='Save program steps to file (only use with program)')
 
@@ -79,7 +79,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--log-file', dest='log_file', type=str, default=dargs['log_file'], help=f"Log file for --daemon (default: {dargs['log_file']} in the MoRaPi folder)")
     parser.add_argument('--pid-file', dest='pid_file', type=str, default=dargs['pid_file'], help=f"PID file for --daemon and --stop-daemon (default: {dargs['pid_file']} in the MoRaPi folder)")
     parser.add_argument('--stop-daemon', dest='stop_daemon', action='store_true', help='Stop a MoRaPi that runs in the background and exit')
-    parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
+    parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr and .yml scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
     parser.add_argument('--api-token', dest='api_token', type=str, default=dargs['api_token'], help='Require this token for the web API (also read from the MORAPI_API_TOKEN environment variable)')
     parser.add_argument('--mqtt-host', dest='mqtt_host', type=str, default=dargs['mqtt_host'], help='MQTT broker to connect to with --function web (enables MQTT and Home Assistant discovery)')
     parser.add_argument('--mqtt-port', dest='mqtt_port', type=int, default=dargs['mqtt_port'], help=f"MQTT broker port (default: {dargs['mqtt_port']})")

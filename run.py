@@ -13,9 +13,11 @@ import threading
 from collections import namedtuple
 from time import localtime, strftime
 
+import script_yaml
 from debuglog import DebugOutput
 from defaults import parse_bool, parse_direction
 from railway import Aborted
+from script_yaml import Cmd
 
 
 # ---------------------------------------------------------------- option types
@@ -148,13 +150,17 @@ def split_command(line):
 
 
 def parse_script(text):
-    """Split script text into command lists, skipping empty lines and # comments.
+    """Split script text (.scr or YAML, see script_yaml) into command lists.
+
+    In .scr text empty lines and # comments are skipped.
 
     A section header ``[section NAME TRACK]`` becomes ``['section', NAME, TRACK]``;
     the commands after it, up to the next header, belong to that section.
     """
+    if script_yaml.is_yaml_script(text):
+        return script_yaml.to_commands(text, {**COMMANDS, **PROGRAM_COMMANDS}, split_command)
     commands = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
@@ -162,9 +168,9 @@ def parse_script(text):
             words = split_command(line[1:-1])
             if words and words[0].lower() != 'section':
                 words.insert(0, 'section')
-            commands.append(words or ['section'])
+            commands.append(Cmd(words or ['section'], line=number))
         else:
-            commands.append(split_command(line))
+            commands.append(Cmd(split_command(line), line=number))
     return commands
 
 
@@ -229,7 +235,13 @@ def parse_full(cmd_list):
     main, sections = [], {}
     current, orders = main, set()
     section = None
-    for line, cmd in enumerate(cmd_list or [], start=1):
+    for index, cmd in enumerate(cmd_list or [], start=1):
+        line = getattr(cmd, 'line', None) or index      # the script line, when known
+        if getattr(cmd, 'error', None):
+            errors.append(f'{line}: {cmd.error}')
+            if _is_section_header(cmd):
+                current, orders, section = [], set(), None   # check its commands, but drop them
+            continue
         if not cmd:
             continue
         if _is_section_header(cmd):
