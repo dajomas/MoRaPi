@@ -168,7 +168,7 @@ def parse_script(text):
     return commands
 
 
-ParsedCommand = namedtuple('ParsedCommand', 'order name args line')
+ParsedCommand = namedtuple('ParsedCommand', 'order name args line text')
 Section = namedtuple('Section', 'name track commands line')
 Program = namedtuple('Program', 'commands sections errors')
 
@@ -214,7 +214,8 @@ def _parse_command(cmd, line, orders, errors, where):
         except (TypeError, ValueError):
             errors.append(f'{line}: invalid value for {option.name}: {values[index]}')
             return None
-    return ParsedCommand(order, name, args, line)
+    text = ' '.join(f'"{word}"' if ' ' in str(word) else str(word) for word in cmd)
+    return ParsedCommand(order, name, args, line, text)
 
 
 def parse_full(cmd_list):
@@ -315,7 +316,34 @@ class _ProgramRun:
         self.threads = {}       # section name -> Thread
         self.tracks = {}        # section name -> track number, while it runs
         self.results = {}       # section name -> True / False / None (interrupted) / _STOPPED
+        self.steps = {}         # section name -> the command it runs now
         self.failed = False
+
+    _RESULT_STATE = {True: 'done', False: 'failed', None: 'interrupted', _STOPPED: 'stopped'}
+
+    def status(self):
+        """Per section, in script order: name, track, state and the step it runs.
+        state is waiting (not started), running, done, failed, stopped or interrupted."""
+        out = []
+        with self.lock:
+            for name, section in self.program.sections.items():
+                thread = self.threads.get(name)
+                if thread is None:
+                    state = 'waiting'
+                elif thread.is_alive() and name not in self.results:
+                    state = 'running'
+                else:
+                    state = self._RESULT_STATE.get(self.results.get(name), 'done')
+                nr = self.tracks.get(name, self.t.track_number(section.track))
+                out.append({'name': name, 'track': nr,
+                            'track_label': self.t.track_label(nr) if nr is not None else str(section.track),
+                            'state': state, 'step': self.steps.get(name) if state == 'running' else None})
+        return out
+
+    def step(self, name, command):
+        with self.lock:
+            self.steps[name] = command.text
+        self.runner._changed()
 
     def fail(self, why):
         """A step failed: stop every section and the main program."""
@@ -356,6 +384,7 @@ class _ProgramRun:
             self.results.pop(name, None)
         self.runner._log(f'Starting section {name} on {self.t.track_label(nr)}', 1)
         thread.start()
+        self.runner._changed()
         return True
 
     def _run_section(self, section, nr):
@@ -370,6 +399,7 @@ class _ProgramRun:
             result = False
         with self.lock:
             self.results[section.name] = result
+        self.runner._changed()
         if result is False:
             self.fail(f'Section {section.name} failed')
         elif result is True:
@@ -407,6 +437,21 @@ class run_track:
         self._worker = None
         self._worker_lock = threading.Lock()
         self._finish_step = threading.Event()
+        self._run = None                # the _ProgramRun of the running or last program
+        self._section_observers = []
+
+    def bind_sections(self, callback):
+        """callback() is called when a section starts, moves to its next step or ends."""
+        self._section_observers.append(callback)
+
+    def _changed(self):
+        for callback in self._section_observers:
+            callback()
+
+    def sections(self):
+        """Status of the sections of the running (or last) program, see _ProgramRun.status()."""
+        run = self._run
+        return run.status() if run is not None else []
 
     def _log(self, message, level=0):
         self._out(f"{strftime('%Y-%m-%d %H:%M:%S', localtime())} => {message}", level)
@@ -427,6 +472,8 @@ class run_track:
                 self._log(f'{prefix}Program stopped after step {commands[nr - 1].order}, '
                           f'{len(commands) - nr} step(s) skipped', 0)
                 return _STOPPED
+            if section:
+                run.step(section, command)
             self._log(prefix + 'Executing command: '
                       + ' '.join(map(str, [command.order, command.name] + command.args)), 1)
             if command.name == 'start_section':
@@ -459,6 +506,9 @@ class run_track:
             return False
         self._finish_step.clear()
         run = _ProgramRun(self, t, program)
+        self._run = run
+        if program.sections:
+            self._changed()
         result = False
         try:
             with t.session():

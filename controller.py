@@ -55,6 +55,7 @@ class TrackController(object):
         self._validator = run_track(0)
         self._validator.bind_debug(lambda msg: None)
         self._runner.bind_debug(self.log)
+        self._runner.bind_sections(self.notify)
         track.bind_debug(self.log)
         track.bind_sensors(self._on_sensor)
         track.bind_speed(lambda *a: self.notify())
@@ -314,6 +315,7 @@ class TrackController(object):
         state.update({
             'active_track': t.active_track,
             'active_track_name': t.active_track_name,
+            'sections': self._runner.sections(),
             'tracks': t.tracks,
             'speed': t.speed,
             'direction': t.direction,

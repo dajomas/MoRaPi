@@ -126,3 +126,19 @@ def test_controller_stop_includes_section_tracks(make_track, tmp_path):
     t = make_track(**LAYOUT)
     ctl = TrackController(t, scripts_dir=str(tmp_path))
     assert ctl._tracks_of(parse_script('1 start_section y\n[section y Shed]\n1 pause 1')) == {0, 2}
+
+
+def test_section_status_in_state(make_track, tmp_path):
+    from controller import TrackController
+    t = make_track(**LAYOUT)
+    ctl = TrackController(t, scripts_dir=str(tmp_path))
+    ctl.submit(parse_script('1 start_section yard\n2 wait_sections\n'
+                            '[section yard Yard]\n1 set_speed 0.3 f true\n2 pause 0.4\n'
+                            '[section later Shed]\n1 pause 0'), 'test')
+    time.sleep(0.2)
+    sections = {s['name']: s for s in ctl.snapshot()['sections']}
+    assert sections['yard']['state'] == 'running' and sections['yard']['step'].startswith('2 pause')
+    assert sections['yard']['track_label'] == 'Yard'
+    assert sections['later']['state'] == 'waiting'
+    time.sleep(0.5)
+    assert {s['name']: s['state'] for s in ctl.snapshot()['sections']} == {'yard': 'done', 'later': 'waiting'}
