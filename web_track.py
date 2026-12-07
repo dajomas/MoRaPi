@@ -27,6 +27,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from controller import ScriptError, TrackController
 from defaults import help_text
+from run import script_to_yaml
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 
@@ -129,6 +130,18 @@ def create_app(controller, api_token=None):
         With {"after_step": true} (or ?after_step=1) the current step finishes first."""
         after = body().get('after_step') or request.args.get('after_step') in ('1', 'true', 'yes')
         return queued(ctl.stop_after_step() if after else ctl.stop())
+
+    @app.post('/api/convert')
+    def api_convert():
+        """Convert a .scr script to YAML: {"script": "..."} -> {"script": "<yaml>"}."""
+        data = body()
+        text = data.get('script') if isinstance(data, dict) else None
+        if text is None:
+            text = request.get_data(as_text=True)
+        converted, errors = script_to_yaml(text or '')
+        if errors:
+            return jsonify({'status': 'error', 'errors': errors}), 400
+        return jsonify({'status': 'ok', 'script': converted})
 
     @app.post('/api/estop')
     def api_estop():

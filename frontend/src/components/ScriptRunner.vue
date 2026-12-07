@@ -92,6 +92,27 @@ async function toggleHelp() {
   if (showHelp.value && !help.value) help.value = (await api.info()).help
 }
 
+const isYaml = computed(() => /^(steps|sections)\s*:/m.test(script.value))
+const beforeConvert = ref(null)
+watch(script, (v) => { if (beforeConvert.value !== null && v !== convertedText) beforeConvert.value = null })
+let convertedText = null
+
+async function convertToYaml() {
+  errors.value = []
+  const res = await api.convert(script.value)
+  if (!res.ok) { errors.value = res.errors || []; return }
+  const old = script.value
+  convertedText = res.script
+  script.value = res.script
+  beforeConvert.value = old
+  notify(name.value.trim() ? `Converted to YAML. Save to Pi stores it as ${name.value.trim()}.yml` : 'Converted to YAML', 'info')
+}
+
+function undoConvert() {
+  script.value = beforeConvert.value
+  beforeConvert.value = null
+}
+
 function load(ev) {
   const f = ev.target.files[0]
   if (!f) return
@@ -159,6 +180,9 @@ function download() {
       <button class="primary" :disabled="!script.trim()" @click="runEditor">▶ Run editor</button>
       <input v-model="name" class="name mono" placeholder="name" aria-label="Script name" />
       <button :disabled="!script.trim() || !name.trim()" title="Save in the scripts folder on the Pi" @click="saveToPi">Save to Pi</button>
+      <button v-if="beforeConvert !== null" class="ghost small" title="Put the .scr script back" @click="undoConvert">Undo convert</button>
+      <button v-else class="ghost small" :disabled="!script.trim() || isYaml" :title="isYaml ? 'This script is already YAML' : 'Rewrite this script as a YAML script (comments are kept)'"
+              @click="convertToYaml">Convert to YAML</button>
       <span class="spacer"></span>
       <button class="ghost small" title="Load a .scr or .yml script from this computer" @click="fileInput.click()">Import</button>
       <button class="ghost small" :disabled="!script.trim()" title="Download as .scr (or .yml for a YAML script)" @click="download">Export</button>
