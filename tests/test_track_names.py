@@ -63,3 +63,24 @@ def test_state_has_names(make_track, tmp_path):
     state = TrackController(t, scripts_dir=str(tmp_path)).snapshot()
     assert state['active_track_name'] == 'Track 0'
     assert [s['name'] for s in state['tracks']] == [None, 'Branch']
+
+
+def test_save_config_keeps_file_settings(tmp_path):
+    import model_track
+    from config import load_config
+    path = tmp_path / 'christmas.yml'
+    path.write_text('model_track:\n  function: web\n  daemon: true\n  mock: true\n  tracks:\n  - [24, 23]\n  - [9, 11]\n')
+    assert model_track.main(['--config', str(path), '--track-name', '0=Christmas_track', '1=Station',
+                             '--save-config', str(path)]) == 0
+    cfg = load_config(str(path), required=True)
+    assert cfg['function'] == 'web' and cfg['daemon'] is True and cfg['mock'] is True
+    assert cfg['track_names'] == ['Christmas_track', 'Station']
+
+
+def test_save_config_keeps_function_from_command_line(tmp_path):
+    import model_track
+    from config import load_config
+    path = tmp_path / 'web.yml'
+    assert model_track.main(['-f', 'web', '--daemon', '--save-config', str(path)]) == 0
+    cfg = load_config(str(path), required=True)
+    assert cfg['function'] == 'web' and cfg['daemon'] is True

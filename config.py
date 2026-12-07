@@ -16,6 +16,7 @@ class ConfigError(Exception):
 
 
 def load_config(path=config_file_name, required=False):
+    load_config.last_keys = set()
     """Return the default settings updated with the ``model_track:`` section of the YAML file.
 
     A missing file means defaults, unless required (a file named with --config). A file that cannot be parsed raises ConfigError,
@@ -41,6 +42,7 @@ def load_config(path=config_file_name, required=False):
             log.warning('Ignoring unknown setting %r in %s', key, path)
             continue
         config[key] = value
+        load_config.last_keys.add(key)
     return config
 
 
@@ -55,6 +57,8 @@ SAVED_SETTINGS = [
     'mqtt_discovery_prefix', 'mqtt_tls',
 ]
 SECRET_SETTINGS = ('api_token', 'mqtt_password')
+# Saved in another form: --fwd/--rev/--enable and presets become the tracks list
+REPLACED_SETTINGS = ('pin_fwd', 'pin_rev', 'pin_enable', 'presets', 'list_presets')
 
 
 def _track_as_list(spec):
@@ -116,16 +120,24 @@ def merge_track_names(names, cli_values):
     return names
 
 
-def save_config(path, settings):
+def save_config(path, settings, keep=None):
     """Write the settings (dict or argparse Namespace) as a config file that load_config() reads back.
 
     Settings that equal the defaults and are empty are left out, to keep the file short.
-    Returns the list of keys written.
+    keep: keys that were in the config file the settings came from; they are saved too,
+    even when they are not in SAVED_SETTINGS (such as function), so a load-and-save
+    round trip never drops a setting. Returns the list of keys written.
     """
     if not isinstance(settings, dict):
         settings = vars(settings)
     section = {}
-    for key in SAVED_SETTINGS:
+    extra = [key for key in default_args if key in (keep or ()) and key not in SAVED_SETTINGS
+             and key not in REPLACED_SETTINGS]
+    # How MoRaPi starts is worth keeping too: -f web --daemon
+    for key in ('function', 'daemon'):
+        if settings.get(key) not in (None, default_args[key]) and key not in extra:
+            extra.append(key)
+    for key in SAVED_SETTINGS + extra:
         if key == 'tracks':
             value = resolved_tracks(settings)
         elif key == 'track_names':

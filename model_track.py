@@ -59,7 +59,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--rev', dest='pin_rev', type=int, default=dargs['pin_rev'], help=f"GPIO number of the backward pin (default: {dargs['pin_rev']}) (ignored if --track or --preset is used)")
     parser.add_argument('--enable', dest='pin_enable', type=int, default=dargs['pin_enable'], help=f"GPIO number of the enable pin (default: {dargs['pin_enable']}) (ignored if --track or --preset is used)")
     parser.add_argument('--track', nargs='+', type=int, action='append', dest='tracks', default=dargs['tracks'], help='Define track as <fwd-pin> <rev-pin> [<enable-pin>]')
-    parser.add_argument('--track-name', dest='track_name_args', action='append', metavar='[NR=]NAME', help='Name a track: NAME names the next track (the first one is track 0), NR=NAME names track NR. Can be used multiple times; names may be used with set_track instead of the number')
+    parser.add_argument('--track-name', '--track-names', dest='track_name_args', nargs='+', action='extend', metavar='[NR=]NAME', help='Name tracks: NAME names the next track (the first one is track 0), NR=NAME names track NR, e.g. --track-name 0=Main 1=Yard. Names may be used with set_track instead of the number')
     parser.add_argument('-s', '--s', '--sensor', dest='sensor_pins', type=int, action='append', default=dargs['sensor_pins'], help=f"GPIO number of a sensor, can be specified multiple times, for run_until uses the first sensor, so at least one is required (default: {dargs['sensor_pins']})")
     parser.add_argument('--sensor-timeout', dest='sensor_timeout', type=float, default=dargs['sensor_timeout'], help=f"Seconds to wait for a sensor before stopping the train, 0 = wait forever (default: {dargs['sensor_timeout']})")
     parser.add_argument('-p', '--p', '--point', '--switch', dest='point_pins', type=int, action='append', default=dargs['point_pins'], help=f"GPIO number of a point, can be specified multiple times (default: {dargs['point_pins']})")
@@ -175,6 +175,7 @@ def main(argv=None):
     config_path = pre.parse_known_args(argv)[0].config
     try:
         config = load_config(config_path, required=True) if config_path else load_config()
+        file_keys = load_config.last_keys
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -207,7 +208,7 @@ def main(argv=None):
 
     if args.save_config:
         try:
-            saved = save_config(args.save_config, args)
+            saved = save_config(args.save_config, args, keep=file_keys)
         except (OSError, yaml.YAMLError) as exc:
             print(f'Unable to save {args.save_config}: {exc}', file=sys.stderr)
             return 1
