@@ -7,7 +7,9 @@ line) or already-typed values (from the web API).
 All commands are defined once in COMMANDS, which is used both to check a
 program and to run it.
 """
+import json
 import queue
+import re
 import shlex
 import threading
 from collections import namedtuple
@@ -220,7 +222,7 @@ def _parse_command(cmd, line, orders, errors, where):
         except (TypeError, ValueError):
             errors.append(f'{line}: invalid value for {option.name}: {values[index]}')
             return None
-    text = ' '.join(f'"{word}"' if ' ' in str(word) else str(word) for word in cmd)
+    text = ' '.join(f'"{word}"' if ' ' in str(word) or str(word) == '' else str(word) for word in cmd)
     return ParsedCommand(order, name, args, line, text)
 
 
@@ -314,6 +316,81 @@ def parse_program(cmd_list):
 def program_section_tracks(cmd_list):
     """Track references (numbers or names) of the sections in a program."""
     return [section.track for section in parse_full(cmd_list).sections.values()]
+
+
+_PLAIN = re.compile(r'[A-Za-z0-9_.+-]+')
+
+
+def _yaml_value(word):
+    """A script word as YAML, written as typed (quoted only when it has to be)."""
+    word = str(word)
+    if _PLAIN.fullmatch(word) and not word.startswith(('-', '.')) or re.fullmatch(r'-?\d+(\.\d+)?', word):
+        return word
+    return json.dumps(word)     # a JSON string is a valid double-quoted YAML string
+
+
+def _yaml_step(command):
+    words = split_command(command.text)[2:]
+    names = [option.name.lower().replace(' ', '_')
+             for option in (COMMANDS.get(command.name) or PROGRAM_COMMANDS[command.name]).options]
+    if not words:
+        return command.name
+    if len(words) == 1:
+        return f'{command.name}: {_yaml_value(words[0])}'
+    pairs = [f'{name}: {_yaml_value(word)}' for name, word in zip(names, words) if word != '']
+    return f'{command.name}: {{{", ".join(pairs)}}}'
+
+
+def script_to_yaml(text):
+    """Convert a .scr script to a YAML script. Returns (yaml_text, errors).
+
+    Full-line comments are kept, above the step that follows them. YAML text is
+    returned unchanged.
+    """
+    text = str(text)
+    if script_yaml.is_yaml_script(text):
+        return text, []
+    program = parse_full(parse_script(text))
+    if program.errors:
+        return None, program.errors
+    lines = text.splitlines()
+    comments = {number: line.strip() for number, line in enumerate(lines, start=1)
+                if line.strip().startswith('#')}
+    used = set()
+
+    def comments_before(line, indent):
+        """The comments between the previous step and this one."""
+        out = []
+        number = line - 1
+        while number in comments and number not in used:
+            used.add(number)
+            out.insert(0, indent + comments[number])
+            number -= 1
+        return out
+
+    out = []
+    first = min([c.line for c in program.commands] + [s.line for s in program.sections.values()], default=1)
+    for number in sorted(n for n in comments if n < first):     # the comments at the top
+        used.add(number)
+        out.append(comments[number])
+    if program.commands:
+        out.append('steps:')
+        for command in program.commands:
+            out += comments_before(command.line, '  ')
+            out.append('  - ' + _yaml_step(command))
+    if program.sections:
+        out += ['', 'sections:']
+        for section in program.sections.values():
+            out += comments_before(section.line, '  ')
+            out.append(f'  {section.name}:')
+            out.append(f'    track: {_yaml_value(section.track)}')
+            out.append('    steps:')
+            for command in section.commands:
+                out += comments_before(command.line, '      ')
+                out.append('      - ' + _yaml_step(command))
+    # Comments after the last step
+    out += [comments[n] for n in sorted(comments) if n not in used]
+    return '\n'.join(out) + '\n', []
 
 
 _STOPPED = 'stopped'    # a step loop that ended because of "stop after step"

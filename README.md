@@ -106,7 +106,7 @@ sections:
       - pause 2                     # or a .scr line without its order number
 ```
 
-Options by name use the names from `--help` in lower case (`speed`, `direction`, `duration`, `sensor`, `count`, `point`, `track`, `force`, ...). Errors name the line in the file. A script saved from the dashboard is stored as `.yml` when it is YAML; it replaces a `.scr` script with the same name. See `scripts/parallel_demo_yaml.yml`.
+Options by name use the names from `--help` in lower case (`speed`, `direction`, `duration`, `sensor`, `count`, `point`, `track`, `force`, ...). Errors name the line in the file. A script saved from the dashboard is stored as `.yml` when it is YAML; it replaces a `.scr` script with the same name. See `scripts/parallel_demo_yaml.yml`. The dashboard's **Convert to YAML** button (or `POST /api/convert`) rewrites a `.scr` script as YAML and keeps its comments.
 
 ## Web dashboard
 

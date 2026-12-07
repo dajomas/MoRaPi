@@ -105,6 +105,7 @@ export const api = {
   info: () => get('info'),
   runScript: (name) => post(`scripts/${encodeURIComponent(name)}/run`),
   readScript: (name) => get(`scripts/${encodeURIComponent(name)}`),
+  convert: (script) => post('convert', { script }, { quiet: true }),
   saveScript: (name, script) => request('PUT', `scripts/${encodeURIComponent(name)}`, { script }, { quiet: true }),
 }
 
