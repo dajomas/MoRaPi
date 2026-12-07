@@ -10,10 +10,13 @@ import threading
 import time
 from collections import deque
 
-from run import parse_script, run_track
+from run import parse_script, program_section_tracks, run_track
+from script_yaml import is_yaml_script
 from version import __version__, git_commit, ui_build
 
 SCRIPT_EXT = '.scr'
+YAML_EXTS = ('.yml', '.yaml')
+SCRIPT_EXTS = (SCRIPT_EXT,) + YAML_EXTS
 _SCRIPT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 
 
@@ -55,6 +58,7 @@ class TrackController(object):
         self._validator = run_track(0)
         self._validator.bind_debug(lambda msg: None)
         self._runner.bind_debug(self.log)
+        self._runner.bind_sections(self.notify)
         track.bind_debug(self.log)
         track.bind_sensors(self._on_sensor)
         track.bind_speed(lambda *a: self.notify())
@@ -216,32 +220,48 @@ class TrackController(object):
         if callable(cmd_list):
             return None
         tracks = {self.track.active_track}
+        for ref in program_section_tracks(cmd_list):
+            nr = self.track.track_number(ref)
+            if nr is not None:
+                tracks.add(nr)
         for cmd in cmd_list:
             if len(cmd) > 2 and str(cmd[1]) == 'set_track':
-                try:
-                    nr = int(cmd[2])
-                except (TypeError, ValueError):
-                    continue
-                if 0 <= nr < len(self.track.tracks):
+                nr = self.track.track_number(cmd[2])
+                if nr is not None:
                     tracks.add(nr)
         return tracks
 
     # ---- named scripts ---------------------------------------------------
-    def _script_path(self, name):
+    def _script_name(self, name):
         if not self.scripts_dir:
             raise ScriptError('no scripts folder configured')
         name = str(name).strip()
-        if name.endswith(SCRIPT_EXT):
-            name = name[:-len(SCRIPT_EXT)]
+        for ext in SCRIPT_EXTS:
+            if name.endswith(ext):
+                name = name[:-len(ext)]
+                break
         if not _SCRIPT_NAME.match(name) or name.endswith('.'):
             raise ScriptError('invalid script name %r (use letters, digits, "-", "_" and ".")' % name)
+        return name
+
+    def _script_path(self, name):
+        """(name, path) of a script: the existing .scr, .yml or .yaml file, else the .scr path."""
+        name = self._script_name(name)
+        for ext in SCRIPT_EXTS:
+            path = os.path.join(self.scripts_dir, name + ext)
+            if os.path.isfile(path):
+                return name, path
         return name, os.path.join(self.scripts_dir, name + SCRIPT_EXT)
 
     def list_scripts(self):
         if not self.scripts_dir or not os.path.isdir(self.scripts_dir):
             return []
-        return sorted(f[:-len(SCRIPT_EXT)] for f in os.listdir(self.scripts_dir)
-                      if f.endswith(SCRIPT_EXT) and os.path.isfile(os.path.join(self.scripts_dir, f)))
+        names = set()
+        for f in os.listdir(self.scripts_dir):
+            base, ext = os.path.splitext(f)
+            if ext in SCRIPT_EXTS and os.path.isfile(os.path.join(self.scripts_dir, f)):
+                names.add(base)
+        return sorted(names)
 
     def read_script(self, name):
         name, path = self._script_path(name)
@@ -252,15 +272,24 @@ class TrackController(object):
             raise ScriptError('script %r not found' % name) from None
 
     def save_script(self, name, text):
-        name, path = self._script_path(name)
-        errors = self._validator.verify_program(parse_script(str(text)))
+        """Save a script as NAME.scr, or NAME.yml for YAML text. It replaces a script
+        with the same name in the other format."""
+        text = str(text)
+        name, old_path = self._script_path(name)
+        errors = self._validator.verify_program(parse_script(text))
         if errors:
             return name, errors
         os.makedirs(self.scripts_dir, exist_ok=True)
+        if is_yaml_script(text):
+            path = old_path if old_path.endswith(YAML_EXTS) else os.path.join(self.scripts_dir, name + '.yml')
+        else:
+            path = os.path.join(self.scripts_dir, name + SCRIPT_EXT)
         tmp = path + '.tmp'
         with open(tmp, 'w') as f:
             f.write(text if text.endswith('\n') else text + '\n')
         os.replace(tmp, path)
+        if old_path != path and os.path.isfile(old_path):
+            os.remove(old_path)     # one script per name
         self.log('Saved script %s' % name)
         self.notify()
         return name, []
@@ -312,6 +341,8 @@ class TrackController(object):
             busy, queued, last_job = self._busy, self._queued, self._last_job
         state.update({
             'active_track': t.active_track,
+            'active_track_name': t.active_track_name,
+            'sections': self._runner.sections(),
             'tracks': t.tracks,
             'speed': t.speed,
             'direction': t.direction,

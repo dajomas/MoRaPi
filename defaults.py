@@ -48,7 +48,8 @@ help_text = """--script and --program command format:
                         point_state_0, point_state_1, point_toggle,
                         set_track, on, off,
                         stop, force_stop, stop_all,
-                        add_track, add_sensor, add_point
+                        add_track, add_sensor, add_point,
+                        start_section, wait_section, wait_sections
         <OPTION>    Each command requires specific options ([...] is optional):
                     set_speed:          <SPEED> <DIRECTION> [<FORCE>]
                     run_for:            <SPEED> <DIRECTION> <DURATION>
@@ -63,9 +64,12 @@ help_text = """--script and --program command format:
                     stop:               no options (slow down to a stop)
                     force_stop:         no options (immediate stop)
                     stop_all:           no options (slow every track down to a stop)
-                    add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>]
+                    add_track           <FORWARD PIN> <REVERSE PIN> [<ENABLE PIN>] [<NAME>]
                     add_sensor          <SENSOR PIN>
                     add_point           <POINT PIN>
+                    start_section       <SECTION> (start a section, the program goes on)
+                    wait_section        <SECTION> (wait until that section is done)
+                    wait_sections       no options (wait until every started section is done)
                     Where:
                         SPEED       float value between 0 (stop) and 1 (full speed)
                         DIRECTION   -1,back,b,reverse,r (backwards),
@@ -77,13 +81,45 @@ help_text = """--script and --program command format:
                                     0-based so the first --sensor option is sensor 0
                         POINT       Point number as defined by the --point options.
                                     0-based so the first --point option is POINT 0
-                        TRACK       Track number, 0-based
+                        TRACK       Track number (0-based) or track name. Put a name
+                                    with spaces in quotes: set_track "Main line"
                         COUNT       Number of times the sensor should be triggered (default 1)
                         FORWARD PIN GPIO number of the forward pin
                         REVERSE PIN GPIO number of the reverse pin
                         ENABLE PIN  GPIO number of the enable pin
+                        NAME        Name for the new track (not a number)
                         SENSOR PIN  GPIO number of the sensor pin
                         POINT PIN   GPIO number of the point pin
+                        SECTION     Name of a section (see below)
+
+    Parallel sections (scripts only): a line [section <NAME> <TRACK>] starts a section,
+    the commands below it (with their own order numbers) belong to it. The main program
+    (the commands before the first section) starts it with start_section; it then runs
+    alongside the main program and other sections. Rules:
+        - every speed command in a section drives the section's TRACK (number or name);
+          set_track, add_* and stop_all can't be used in a section
+        - two sections can't use the same track, and the main program can't drive a
+          track while its section runs
+        - a point used in a section can't be used anywhere else
+        - when a section or the main program fails, every section stops; a sensor
+          timeout is an emergency stop of all tracks
+        - the program ends when the main program and all its sections are done
+
+    YAML scripts: a script with a top-level steps: and/or sections: key is read as YAML.
+    Steps run in list order (no order numbers). A step is a command, a command line
+    without order number, or "command: options" with the options as one value, a list
+    in the order above or a mapping by option name (lower case, _ for spaces):
+        steps:
+          - point_state_1: 0
+          - start_section: yard
+          - wait_sections
+        sections:
+          yard:
+            track: Yard
+            steps:
+              - run_until: {speed: 0.4, direction: forward, sensor: 1}
+              - run_for: [0.3, reverse, 5]
+              - pause 2
                         """
 
 presets = [
@@ -113,6 +149,7 @@ default_args = {
     'pin_rev': 18,
     'pin_enable': None,
     'tracks': [],
+    'track_names': [],
     'sensor_pins': [],
     'sensor_bounce_time': 0.05,
     'sensor_holdoff': 1.0,

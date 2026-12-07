@@ -3,6 +3,9 @@ import { computed } from 'vue'
 import { store, api } from '../morapi'
 
 const s = computed(() => store.state)
+// track number -> name of the parallel section driving it
+const sectionOf = computed(() => Object.fromEntries((s.value.sections || [])
+  .filter((sec) => sec.state === 'running' && sec.track != null).map((sec) => [sec.track, sec.name])))
 </script>
 
 <template>
@@ -14,11 +17,12 @@ const s = computed(() => store.state)
         <div class="num">{{ i }}</div>
         <div class="info">
           <div class="name">
-            Track {{ i }}
+            {{ t.label || `Track ${i}` }}
             <span v-if="i === s.active_track" class="badge">driving</span>
+            <span v-if="sectionOf[i]" class="badge section">section {{ sectionOf[i] }}</span>
           </div>
           <div class="muted mono pins">
-            fwd {{ t.forward_pin }} · rev {{ t.reverse_pin }}<template v-if="t.enable_pin != null"> · en {{ t.enable_pin }}</template>
+            <template v-if="t.name">track {{ i }} · </template>fwd {{ t.forward_pin }} · rev {{ t.reverse_pin }}<template v-if="t.enable_pin != null"> · en {{ t.enable_pin }}</template>
           </div>
         </div>
         <div class="bar" :title="`${Math.round(t.speed * 100)}% ${t.direction_str}`">
@@ -47,6 +51,7 @@ li.active .num { background: var(--accent); color: #06130d; }
 .name { font-weight: 600; display: flex; gap: .5rem; align-items: center; }
 .badge { font-size: .65rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 .4rem; }
 .pins { font-size: .75rem; }
+.badge.section { color: var(--info); border-color: var(--info); text-transform: none; letter-spacing: .02em; white-space: nowrap; }
 .bar { display: flex; align-items: center; height: 10px; }
 .half { flex: 1; height: 100%; background: var(--bg); overflow: hidden; display: flex; }
 .left { border-radius: 999px 0 0 999px; justify-content: flex-end; }

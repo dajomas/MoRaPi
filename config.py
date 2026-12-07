@@ -16,6 +16,7 @@ class ConfigError(Exception):
 
 
 def load_config(path=config_file_name, required=False):
+    load_config.last_keys = set()
     """Return the default settings updated with the ``model_track:`` section of the YAML file.
 
     A missing file means defaults, unless required (a file named with --config). A file that cannot be parsed raises ConfigError,
@@ -41,6 +42,7 @@ def load_config(path=config_file_name, required=False):
             log.warning('Ignoring unknown setting %r in %s', key, path)
             continue
         config[key] = value
+        load_config.last_keys.add(key)
     return config
 
 
@@ -48,36 +50,100 @@ def load_config(path=config_file_name, required=False):
 # --speed, --script or --daemon are not saved.
 SAVED_SETTINGS = [
     'name', 'host', 'port', 'pin_factories', 'steps', 'ctime', 'max_speed',
-    'tracks', 'sensor_pins', 'sensor_bounce_time', 'sensor_holdoff', 'sensor_timeout',
+    'tracks', 'track_names', 'sensor_pins', 'sensor_bounce_time', 'sensor_holdoff', 'sensor_timeout',
     'point_pins', 'servos', 'debug',
     'web_host', 'web_port', 'scripts_dir', 'api_token', 'log_file', 'pid_file',
     'mqtt_host', 'mqtt_port', 'mqtt_username', 'mqtt_password', 'mqtt_prefix',
     'mqtt_discovery_prefix', 'mqtt_tls',
 ]
 SECRET_SETTINGS = ('api_token', 'mqtt_password')
+# Saved in another form: --fwd/--rev/--enable and presets become the tracks list
+REPLACED_SETTINGS = ('pin_fwd', 'pin_rev', 'pin_enable', 'presets', 'list_presets')
+
+
+def _track_as_list(spec):
+    """A track as [fwd, rev(, enable)(, pin_factory)], also when it was given as a dict."""
+    if not isinstance(spec, dict):
+        return list(spec)
+    track = [spec.get('fwd'), spec.get('rev')]
+    if spec.get('enable') is not None:
+        track.append(spec['enable'])
+    if spec.get('pin_factory') not in (None, 'default'):
+        track.append(spec['pin_factory'])
+    return track
 
 
 def resolved_tracks(settings):
     """The track list as Track() will use it: --fwd/--rev/--enable become one track."""
     if settings.get('tracks'):
-        return [list(t) for t in settings['tracks']]
+        return [_track_as_list(t) for t in settings['tracks']]
     track = [settings['pin_fwd'], settings['pin_rev']]
     if settings.get('pin_enable') is not None:
         track.append(settings['pin_enable'])
     return [track]
 
 
-def save_config(path, settings):
+def resolved_track_names(settings):
+    """One name (or None) per track: track_names first, else a name: in a track dict.
+    Trailing None entries are left out, so no names at all gives []."""
+    tracks = settings.get('tracks') or [None]
+    given = list(settings.get('track_names') or [])
+    names = []
+    for nr, spec in enumerate(tracks):
+        name = given[nr] if nr < len(given) else None
+        if name in (None, '') and isinstance(spec, dict):
+            name = spec.get('name')
+        names.append(None if name in (None, '') else str(name))
+    while names and names[-1] is None:
+        names.pop()
+    return names
+
+
+def merge_track_names(names, cli_values):
+    """Apply --track-name values to the track_names list from the config file.
+
+    Each value is NAME (names the next track, starting with track 0) or NR=NAME
+    (names track NR; the next plain NAME names track NR+1). Returns a new list.
+    """
+    names = list(names or [])
+    position = 0
+    for value in cli_values or []:
+        nr, sep, name = str(value).partition('=')
+        if sep and nr.strip().isdigit():
+            position = int(nr)
+        else:
+            name = value
+        while len(names) <= position:
+            names.append(None)
+        names[position] = name.strip() or None
+        position += 1
+    return names
+
+
+def save_config(path, settings, keep=None):
     """Write the settings (dict or argparse Namespace) as a config file that load_config() reads back.
 
     Settings that equal the defaults and are empty are left out, to keep the file short.
-    Returns the list of keys written.
+    keep: keys that were in the config file the settings came from; they are saved too,
+    even when they are not in SAVED_SETTINGS (such as function), so a load-and-save
+    round trip never drops a setting. Returns the list of keys written.
     """
     if not isinstance(settings, dict):
         settings = vars(settings)
     section = {}
-    for key in SAVED_SETTINGS:
-        value = resolved_tracks(settings) if key == 'tracks' else settings.get(key, default_args.get(key))
+    extra = [key for key in default_args if key in (keep or ()) and key not in SAVED_SETTINGS
+             and key not in REPLACED_SETTINGS]
+    # How MoRaPi starts is worth keeping too: -f web --daemon
+    for key in ('function', 'daemon'):
+        if settings.get(key) not in (None, default_args[key]) and key not in extra:
+            extra.append(key)
+    for key in SAVED_SETTINGS + extra:
+        if key == 'tracks':
+            value = resolved_tracks(settings)
+        elif key == 'track_names':
+            value = resolved_track_names(settings)
+        else:
+            value = settings.get(key, default_args.get(key))
         if value is None or value == [] or value == {}:
             continue
         if key == 'debug' and not value:
@@ -124,7 +190,7 @@ def build_track(settings, mock_factory=None):
         host=settings['host'], port=settings['port'],
         pin_factories=pin_factories,
         pin_enable=settings['pin_enable'], pin_fwd=settings['pin_fwd'], pin_rev=settings['pin_rev'],
-        tracks=settings['tracks'],
+        tracks=settings['tracks'], track_names=settings.get('track_names'),
         max_speed=settings['max_speed'], steps=settings['steps'], ctime=settings['ctime'],
         sensor_pins=settings['sensor_pins'], point_pins=settings['point_pins'], servos=settings['servos'],
         sensor_bounce_time=settings['sensor_bounce_time'],

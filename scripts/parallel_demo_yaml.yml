@@ -1,0 +1,21 @@
+# The parallel demo as a YAML script. Steps run in list order.
+# Options: one value, a list in the order of the help text, or by name.
+steps:
+  - start_section: main
+  - start_section: yard
+  - wait_sections
+  - stop_all
+
+sections:
+  main:
+    track: 0
+    steps:
+      - set_speed: {speed: 0.5, direction: forward}
+      - pause: 10
+      - stop
+  yard:
+    track: 1
+    steps:
+      - run_for: [0.3, reverse, 5]
+      - pause 2
+      - run_for: {speed: 0.3, direction: forward, duration: 5}

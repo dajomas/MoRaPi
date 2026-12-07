@@ -10,7 +10,8 @@ import daemon
 from version import version_string
 import yaml
 
-from config import SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory, save_config
+from config import (SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory,
+                    merge_track_names, save_config)
 from defaults import config_file_name, help_text, parse_direction, presets
 from run import parse_script, run_track
 
@@ -58,6 +59,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--rev', dest='pin_rev', type=int, default=dargs['pin_rev'], help=f"GPIO number of the backward pin (default: {dargs['pin_rev']}) (ignored if --track or --preset is used)")
     parser.add_argument('--enable', dest='pin_enable', type=int, default=dargs['pin_enable'], help=f"GPIO number of the enable pin (default: {dargs['pin_enable']}) (ignored if --track or --preset is used)")
     parser.add_argument('--track', nargs='+', type=int, action='append', dest='tracks', default=dargs['tracks'], help='Define track as <fwd-pin> <rev-pin> [<enable-pin>]')
+    parser.add_argument('--track-name', '--track-names', dest='track_name_args', nargs='+', action='extend', metavar='[NR=]NAME', help='Name tracks: NAME names the next track (the first one is track 0), NR=NAME names track NR, e.g. --track-name 0=Main 1=Yard. Names may be used with set_track instead of the number')
     parser.add_argument('-s', '--s', '--sensor', dest='sensor_pins', type=int, action='append', default=dargs['sensor_pins'], help=f"GPIO number of a sensor, can be specified multiple times, for run_until uses the first sensor, so at least one is required (default: {dargs['sensor_pins']})")
     parser.add_argument('--sensor-timeout', dest='sensor_timeout', type=float, default=dargs['sensor_timeout'], help=f"Seconds to wait for a sensor before stopping the train, 0 = wait forever (default: {dargs['sensor_timeout']})")
     parser.add_argument('-p', '--p', '--point', '--switch', dest='point_pins', type=int, action='append', default=dargs['point_pins'], help=f"GPIO number of a point, can be specified multiple times (default: {dargs['point_pins']})")
@@ -67,7 +69,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--duration', dest='duration', type=float, default=dargs['duration'], help=f"duration in seconds, for run_for only (default: {dargs['duration']})")
     parser.add_argument('--count', dest='count', type=int, default=dargs['count'], help=f"Number of time the sensor should be passed before triggering, for run_until only (default: {dargs['count']})")
 
-    parser.add_argument('--script', dest='script', type=argparse.FileType('r'), help='scriptfile containing a command per line. (See explanation below)')
+    parser.add_argument('--script', dest='script', type=argparse.FileType('r'), help='script file: a command per line, or a YAML script (See explanation below)')
     parser.add_argument('--program', nargs='*', action='append', dest='cmd_options', help='run set_speed, run_for or run_until with options. (See explanation below)')
     parser.add_argument('--save', dest='file', type=argparse.FileType('w'), help='Save program steps to file (only use with program)')
 
@@ -77,7 +79,7 @@ def process_args(dargs, argv=None):
     parser.add_argument('--log-file', dest='log_file', type=str, default=dargs['log_file'], help=f"Log file for --daemon (default: {dargs['log_file']} in the MoRaPi folder)")
     parser.add_argument('--pid-file', dest='pid_file', type=str, default=dargs['pid_file'], help=f"PID file for --daemon and --stop-daemon (default: {dargs['pid_file']} in the MoRaPi folder)")
     parser.add_argument('--stop-daemon', dest='stop_daemon', action='store_true', help='Stop a MoRaPi that runs in the background and exit')
-    parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
+    parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr and .yml scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
     parser.add_argument('--api-token', dest='api_token', type=str, default=dargs['api_token'], help='Require this token for the web API (also read from the MORAPI_API_TOKEN environment variable)')
     parser.add_argument('--mqtt-host', dest='mqtt_host', type=str, default=dargs['mqtt_host'], help='MQTT broker to connect to with --function web (enables MQTT and Home Assistant discovery)')
     parser.add_argument('--mqtt-port', dest='mqtt_port', type=int, default=dargs['mqtt_port'], help=f"MQTT broker port (default: {dargs['mqtt_port']})")
@@ -173,6 +175,7 @@ def main(argv=None):
     config_path = pre.parse_known_args(argv)[0].config
     try:
         config = load_config(config_path, required=True) if config_path else load_config()
+        file_keys = load_config.last_keys
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -201,10 +204,11 @@ def main(argv=None):
             print(f'Unknown preset {preset}, use --list-presets', file=sys.stderr)
             return 2
         args.tracks.append(presets[preset][1:])
+    args.track_names = merge_track_names(args.track_names, args.track_name_args)
 
     if args.save_config:
         try:
-            saved = save_config(args.save_config, args)
+            saved = save_config(args.save_config, args, keep=file_keys)
         except (OSError, yaml.YAMLError) as exc:
             print(f'Unable to save {args.save_config}: {exc}', file=sys.stderr)
             return 1
