@@ -6,14 +6,17 @@ import os
 import sys
 import textwrap
 
-import daemon
-from version import version_string
-import yaml
+# The MoRaPi modules live in the python/ folder next to this script
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'python'))
 
-from config import (SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory,
+import daemon  # noqa: E402
+from version import version_string  # noqa: E402
+import yaml  # noqa: E402
+
+from config import (SECRET_SETTINGS, ConfigError, build_track, load_config, make_mock_factory,  # noqa: E402
                     merge_track_names, save_config)
-from defaults import config_file_name, help_text, parse_direction, presets
-from run import parse_script, run_track
+from defaults import config_file_name, help_text, parse_direction, presets  # noqa: E402
+from run import parse_script, run_track  # noqa: E402
 
 
 # Demo program
