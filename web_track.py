@@ -25,7 +25,7 @@ import time
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from controller import ScriptError, TrackController
+from controller import LOCK_SOURCES, ScriptError, TrackController
 from defaults import help_text
 from run import script_to_yaml
 
@@ -120,9 +120,10 @@ def create_app(controller, api_token=None):
             return error('invalid speed or direction')
         force = bool(data.get('force', False))
         if speed <= 0 or direction == 0:
-            return queued(ctl.submit([[0, 'stop']], 'stop'))
+            return queued(ctl.submit([[0, 'stop']], 'stop', manual=True))
         return queued(ctl.submit([[0, 'set_speed', speed, direction, force]],
-                                 'set speed %d%% %s' % (round(speed * 100), 'forward' if direction > 0 else 'reverse')))
+                                 'set speed %d%% %s' % (round(speed * 100), 'forward' if direction > 0 else 'reverse'),
+                                 manual=True))
 
     @app.post('/api/stop')
     def api_stop():
@@ -151,7 +152,7 @@ def create_app(controller, api_token=None):
     @app.post('/api/track')
     def api_track():
         idx = body().get('track', 0)
-        return queued(ctl.submit([[0, 'set_track', idx]], 'switch to track %s' % idx))
+        return queued(ctl.submit([[0, 'set_track', idx]], 'switch to track %s' % idx, manual=True))
 
     @app.post('/api/point')
     def api_point():
@@ -159,7 +160,7 @@ def create_app(controller, api_token=None):
         idx = data.get('point', 0)
         state = data.get('state', 'toggle')
         cmd = {0: 'point_state_0', 1: 'point_state_1'}.get(state, 'point_toggle')
-        return queued(ctl.submit([[0, cmd, idx]], '%s %s' % (cmd, idx)))
+        return queued(ctl.submit([[0, cmd, idx]], '%s %s' % (cmd, idx), manual=True))
 
     @app.post('/api/script')
     def api_script():
@@ -212,6 +213,27 @@ def create_app(controller, api_token=None):
             args = [args]
         return queued(ctl.submit([[0, cmd] + args], str(cmd)))
 
+    @app.get('/api/remote-starts')
+    def api_remote_starts():
+        lock = ctl.remote_lock
+        return jsonify({'enabled': lock is None, 'lock': lock})
+
+    @app.post('/api/remote-starts')
+    def api_remote_starts_set():
+        """{"enabled": false} locks remote starts of programs and scripts, {"enabled": true}
+        re-enables them. Optional "reason" (when locking) and "source" ("dashboard" or "CLI")."""
+        data = body()
+        if not isinstance(data.get('enabled'), bool):
+            return error('send {"enabled": true} or {"enabled": false}')
+        by = data.get('source') if data.get('source') in LOCK_SOURCES else 'API'
+        if data['enabled']:
+            ctl.unlock_remote_starts(by=by)
+        else:
+            reason = str(data.get('reason') or 'locked by hand')[:200]
+            ctl.lock_remote_starts(reason, by=by)
+        lock = ctl.remote_lock
+        return jsonify({'status': 'ok', 'enabled': lock is None, 'lock': lock})
+
     @app.post('/api/sensors/reset')
     def api_sensor_reset():
         ctl.reset_sensor_stats()
@@ -227,7 +249,7 @@ def create_app(controller, api_token=None):
 
 
 def serve(track, host='0.0.0.0', port=5000, debug=0, mock_factory=None,
-          scripts_dir=None, api_token=None, mqtt=None):
+          scripts_dir=None, api_token=None, mqtt=None, state_file=None, lock_on_sensor_timeout=True):
     """Run the web dashboard for an initialised Track. Blocks until Ctrl-C.
 
     mqtt: optional dict of MQTT settings (see mqtt_bridge.MqttBridge) to also
@@ -238,7 +260,8 @@ def serve(track, host='0.0.0.0', port=5000, debug=0, mock_factory=None,
         scripts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), scripts_dir)
     elif scripts_dir:
         scripts_dir = os.path.expanduser(scripts_dir)
-    controller = TrackController(track, debug=debug, mock_factory=mock_factory, scripts_dir=scripts_dir)
+    controller = TrackController(track, debug=debug, mock_factory=mock_factory, scripts_dir=scripts_dir,
+                                 state_file=state_file, lock_on_sensor_timeout=lock_on_sensor_timeout)
     app = create_app(controller, api_token=api_token or None)
     bridge = None
     if mqtt and mqtt.get('host'):

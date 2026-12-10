@@ -18,6 +18,8 @@ model_track:
   sensor_bounce_time: 0.05     # debounce in seconds
   sensor_holdoff: 1.0          # ignore repeat triggers within this many seconds (gaps between carriages)
   sensor_timeout: 120          # stop the train if a sensor isn't reached within this many seconds (0 = never)
+  lock_on_sensor_timeout: true # after a sensor timeout, refuse to start scripts (web, API, MQTT, CLI) until re-enabled
+  state_file: morapi_state.json  # keeps that lock across restarts
   point_pins: [20]             # active-low relay boards
   servos:                      # servo points, positions from -1 to 1
     - {pin: 21, straight: -0.5, turn: 0.5}

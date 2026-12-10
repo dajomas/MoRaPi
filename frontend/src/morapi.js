@@ -106,6 +106,7 @@ export const api = {
   runScript: (name) => post(`scripts/${encodeURIComponent(name)}/run`),
   readScript: (name) => get(`scripts/${encodeURIComponent(name)}`),
   convert: (script) => post('convert', { script }, { quiet: true }),
+  remoteStarts: (enabled, reason) => post('remote-starts', { enabled, reason, source: 'dashboard' }),
   saveScript: (name, script) => request('PUT', `scripts/${encodeURIComponent(name)}`, { script }, { quiet: true }),
 }
 

@@ -13,6 +13,8 @@ Examples:
     morapi_cli.py estop                    # emergency stop
     morapi_cli.py status [--json]
     morapi_cli.py scripts                  # list the scripts on the Pi
+    morapi_cli.py unlock                   # re-enable starting scripts after a sensor timeout
+    morapi_cli.py lock [--reason "..."]    # refuse script starts until unlocked
 
 Settings: --url (or MORAPI_URL, default http://localhost:5000) and
 --token (or MORAPI_API_TOKEN) when the server uses an API token.
@@ -86,7 +88,14 @@ def wait_for(client, job, timeout):
         time.sleep(0.5)
 
 
+def lock_text(lock):
+    when = time.strftime('%Y-%m-%d %H:%M', time.localtime(lock.get('since') or 0))
+    return 'Remote starts LOCKED since %s: %s (by %s)' % (when, lock.get('reason'), lock.get('by'))
+
+
 def print_status(state):
+    if state.get('remote_lock'):
+        print(lock_text(state['remote_lock']))
     if not state.get('ok'):
         print('Track not initialised')
         return
@@ -125,6 +134,9 @@ def main(argv=None):
     status = sub.add_parser('status', help='show what the track is doing')
     status.add_argument('--json', action='store_true', help='print the raw JSON state')
     sub.add_parser('scripts', help='list scripts on the Pi')
+    sub.add_parser('unlock', help='re-enable starting scripts and programs (locked after a sensor timeout)')
+    lock = sub.add_parser('lock', help='refuse starting scripts and programs until unlocked')
+    lock.add_argument('--reason', default='locked by hand', help='shown on the dashboard')
 
     args = parser.parse_args(argv)
     client = Client(args.url, args.token)
@@ -161,6 +173,12 @@ def main(argv=None):
         elif args.command == 'scripts':
             for name in client.get('/api/scripts').get('scripts', []):
                 print(name)
+        elif args.command == 'unlock':
+            client.post('/api/remote-starts', {'enabled': True, 'source': 'CLI'})
+            print('Remote starts enabled')
+        elif args.command == 'lock':
+            res = client.post('/api/remote-starts', {'enabled': False, 'source': 'CLI', 'reason': args.reason})
+            print(lock_text(res.get('lock') or {}))
     except ApiError as exc:
         print('Error: %s' % exc, file=sys.stderr)
         return exc.code
