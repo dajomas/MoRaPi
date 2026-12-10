@@ -3,7 +3,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)                            # model_track.py, morapi_cli.py
+sys.path.insert(0, os.path.join(ROOT, 'python'))    # the MoRaPi modules
 
 from gpiozero.pins.mock import MockFactory, MockPWMPin  # noqa: E402
 
