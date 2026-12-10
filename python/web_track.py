@@ -29,7 +29,9 @@ from controller import LOCK_SOURCES, ScriptError, TrackController
 from defaults import help_text
 from run import script_to_yaml
 
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+# The MoRaPi folder: this module lives in its python/ subfolder
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC_DIR = os.path.join(BASE_DIR, 'static')
 
 
 def create_app(controller, api_token=None):
@@ -257,7 +259,7 @@ def serve(track, host='0.0.0.0', port=5000, debug=0, mock_factory=None,
     """
     if scripts_dir and not os.path.isabs(os.path.expanduser(scripts_dir)):
         # relative to the MoRaPi folder, so it works whatever directory cron starts us in
-        scripts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), scripts_dir)
+        scripts_dir = os.path.join(BASE_DIR, scripts_dir)
     elif scripts_dir:
         scripts_dir = os.path.expanduser(scripts_dir)
     controller = TrackController(track, debug=debug, mock_factory=mock_factory, scripts_dir=scripts_dir,
@@ -283,6 +285,7 @@ def serve(track, host='0.0.0.0', port=5000, debug=0, mock_factory=None,
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, BASE_DIR)     # model_track.py is in the MoRaPi folder
     import model_track
     if not any(a in sys.argv for a in ('-f', '--f', '--function')):
         sys.argv[1:1] = ['-f', 'web']

@@ -5,7 +5,8 @@ import subprocess
 
 __version__ = '0.2.0'
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+# The MoRaPi folder: this module lives in its python/ subfolder
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def git_commit():

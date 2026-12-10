@@ -29,6 +29,10 @@ And that's it. Head over to the Wiki for detailed info on how to use MoRaPi
 
 Have Fun (And please leave me some feedback, I am really looking forward to it!)
 
+## Project layout
+
+The scripts you start are in the MoRaPi folder: `model_track.py` (MoRaPi itself), `morapi_cli.py` (remote control over HTTP) and `restart_morapi.sh`. The Python modules they use are in `python/`; `model_track.py` finds them there by itself, whatever folder you start it from. Config files, `scripts/`, `static/`, `morapi.log`, `morapi.pid` and `morapi_state.json` stay in the MoRaPi folder.
+
 ## Configuration files
 
 Settings are read from `model_track.yml` in the current folder if it exists (see `model_track.example.yml`). Command line options override them.
