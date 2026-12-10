@@ -14,6 +14,8 @@ Topics (base = <prefix>/<node>, e.g. morapi/track):
   <base>/estop            emergency stop
   <base>/speed/set        0-100 (percent), direction stays the same (forward when stopped)
   <base>/point/<n>/set    ON / OFF / TOGGLE
+  <base>/remote_starts/set  ON re-enables starting programs and scripts, OFF locks them
+                          (a sensor timeout locks them too; state: "remote_starts" in <base>/state)
   <base>/result           JSON {"ok": bool, "errors": [...], "job": id} after each command
 """
 import json
@@ -80,7 +82,8 @@ class MqttBridge(object):
             return
         self.ctl.log('MQTT: connected to %s:%s' % (self.host, self.port))
         client.subscribe([(self.base + t, 1) for t in
-                          ('/run', '/run_selected', '/script/set', '/stop', '/finish', '/estop', '/speed/set', '/point/+/set')])
+                          ('/run', '/run_selected', '/script/set', '/stop', '/finish', '/estop', '/speed/set', '/point/+/set',
+                           '/remote_starts/set')])
         client.publish(self.base + '/status', 'online', qos=1, retain=True)
         self._published_scripts = None   # force re-publishing discovery + state
         self._publish_discovery()
@@ -125,15 +128,25 @@ class MqttBridge(object):
             state = ctl.snapshot()
             direction = state.get('direction') or 1
             if pct <= 0:
-                self._result(*ctl.submit([[0, 'stop']], 'stop'))
+                self._result(*ctl.submit([[0, 'stop']], 'stop', manual=True))
             else:
                 self._result(*ctl.submit([[0, 'set_speed', round(pct / 100, 3), direction]],
-                                         'set speed %d%%' % round(pct)))
+                                         'set speed %d%%' % round(pct), manual=True))
         elif topic.startswith('/point/') and topic.endswith('/set'):
             idx = int(topic.split('/')[2])
             cmd = {'ON': 'point_state_1', '1': 'point_state_1',
                    'OFF': 'point_state_0', '0': 'point_state_0'}.get(payload.upper(), 'point_toggle')
-            self._result(*ctl.submit([[0, cmd, idx]], '%s %s' % (cmd, idx)))
+            self._result(*ctl.submit([[0, cmd, idx]], '%s %s' % (cmd, idx), manual=True))
+        elif topic == '/remote_starts/set':
+            value = payload.strip().upper()
+            if value in ('ON', '1', 'TRUE', 'ENABLE', 'UNLOCK'):
+                ctl.unlock_remote_starts(by='MQTT')
+            elif value in ('OFF', '0', 'FALSE', 'DISABLE', 'LOCK'):
+                ctl.lock_remote_starts('locked by hand', by='MQTT')
+            else:
+                self._result(['remote_starts/set: send ON or OFF, not %r' % payload])
+                return
+            self._result([])
 
     def _result(self, errors, job=None):
         if errors:
@@ -163,6 +176,7 @@ class MqttBridge(object):
             state['last_job'] = {k: v for k, v in state['last_job'].items() if k != 'script'}
         state['speed_pct'] = round((state.get('speed') or 0) * 100)
         state['running'] = 'ON' if state.get('busy') or state.get('queued') else 'OFF'
+        state['remote_starts'] = 'OFF' if state.get('remote_lock') else 'ON'
         payload = json.dumps(state, sort_keys=True)
         if force or payload != self._last_state:
             self._last_state = payload
@@ -200,6 +214,10 @@ class MqttBridge(object):
         else:   # a select needs options: remove it while the scripts folder is empty
             topic = '%s/select/morapi_%s/script/config' % (self.discovery_prefix, node)
             self.client.publish(topic, '', qos=1, retain=True)
+        cfg('switch', 'remote_starts', dict(state, name='Remote starts', command_topic=b + '/remote_starts/set',
+                                            value_template='{{ value_json.remote_starts }}',
+                                            state_on='ON', state_off='OFF', payload_on='ON', payload_off='OFF',
+                                            icon='mdi:lock-open-variant'))
         cfg('number', 'speed', dict(state, name='Speed', command_topic=b + '/speed/set',
                                     value_template='{{ value_json.speed_pct }}', min=0, max=100, step=10,
                                     unit_of_measurement='%', mode='slider', icon='mdi:speedometer'))

@@ -3,6 +3,7 @@
 All commands go through one worker thread, in order. Callers get a job id back
 and can follow it in snapshot()['last_job'] (useful for `morapi_cli.py --wait`).
 """
+import json
 import os
 import queue
 import re
@@ -24,6 +25,10 @@ class ScriptError(Exception):
     pass
 
 
+# Who may be named as the one who locked or unlocked remote starts over HTTP
+LOCK_SOURCES = ('dashboard', 'CLI')
+
+
 def _pin_of(device):
     """'GPIO17' -> 17"""
     try:
@@ -34,7 +39,8 @@ def _pin_of(device):
 
 class TrackController(object):
 
-    def __init__(self, track, debug=0, log_size=500, mock_factory=None, scripts_dir=None):
+    def __init__(self, track, debug=0, log_size=500, mock_factory=None, scripts_dir=None,
+                 state_file=None, lock_on_sensor_timeout=True):
         self.track = track
         self.debug = debug
         self.mock_factory = mock_factory
@@ -54,6 +60,12 @@ class TrackController(object):
         self._job_seq = 0
         self._last_job = None
 
+        # Remote starts lock: set after a sensor timeout (or by hand), kept in state_file
+        self.state_file = os.path.abspath(state_file) if state_file else None
+        self.lock_on_sensor_timeout = bool(lock_on_sensor_timeout)
+        self._remote_lock = self._load_lock()
+        self._state_file_lock = threading.Lock()
+
         self._runner = run_track(debug)
         self._validator = run_track(0)
         self._validator.bind_debug(lambda msg: None)
@@ -61,11 +73,16 @@ class TrackController(object):
         self._runner.bind_sections(self.notify)
         track.bind_debug(self.log)
         track.bind_sensors(self._on_sensor)
+        if hasattr(track, 'bind_faults'):
+            track.bind_faults(self._on_fault)
         track.bind_speed(lambda *a: self.notify())
         track.bind_track(lambda *a: self.notify())
 
         self._worker = threading.Thread(target=self._work, name='morapi-cmd-worker', daemon=True)
         self._worker.start()
+        if self._remote_lock:
+            self.log('! Remote starts are locked: %s. Re-enable them on the dashboard, with '
+                     'morapi_cli.py unlock or over MQTT.' % self._remote_lock['reason'])
 
     # ---- change notification -------------------------------------------
     def notify(self):
@@ -111,11 +128,95 @@ class TrackController(object):
             self._sensor_stats.clear()
         self.notify()
 
+    # ---- remote starts lock ---------------------------------------------
+    def _load_lock(self):
+        if not self.state_file:
+            return None
+        try:
+            with open(self.state_file) as f:
+                lock = json.load(f).get('remote_starts_locked')
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError) as exc:
+            # Fail safe: if we cannot tell whether starts were locked, lock them
+            print('Unable to read %s (%s): remote starts are locked' % (self.state_file, exc), flush=True)
+            return {'reason': 'the state file could not be read', 'since': time.time(), 'by': 'MoRaPi'}
+        return lock if isinstance(lock, dict) and lock.get('reason') else None
+
+    def _save_lock(self):
+        if not self.state_file:
+            return
+        try:
+            with self._state_file_lock:
+                lock = self.remote_lock     # the latest state, also if two changes race
+                os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
+                tmp = self.state_file + '.tmp'
+                with open(tmp, 'w') as f:
+                    json.dump({'remote_starts_locked': lock}, f, indent=2)
+                    f.write('\n')
+                os.replace(tmp, self.state_file)
+        except OSError as exc:
+            self.log('! Unable to save %s: %s' % (self.state_file, exc))
+
+    @property
+    def remote_lock(self):
+        """Why remote starts are locked (dict with reason, since, by, ...), or None."""
+        with self._cond:
+            return dict(self._remote_lock) if self._remote_lock else None
+
+    def lock_remote_starts(self, reason='locked by hand', by='dashboard', **info):
+        """Refuse new programs and scripts until unlock_remote_starts(). Stops and manual
+        control (speed, points, tracks) keep working. Returns False if already locked."""
+        with self._cond:
+            if self._remote_lock:
+                return False
+            self._remote_lock = dict(info, reason=str(reason), since=time.time(), by=str(by))
+        self._save_lock()
+        self.log('! Remote starts locked (%s, by %s)' % (reason, by))
+        return True
+
+    def unlock_remote_starts(self, by='dashboard'):
+        with self._cond:
+            if not self._remote_lock:
+                return False
+            self._remote_lock = None
+        self._save_lock()
+        self.log('Remote starts re-enabled by %s' % by)
+        return True
+
+    def _locked_error(self):
+        lock = self.remote_lock
+        if not lock:
+            return None
+        when = time.strftime('%H:%M', time.localtime(lock.get('since') or 0))
+        return 'remote starts are locked: %s at %s. Re-enable them first.' % (lock['reason'], when)
+
+    def _on_fault(self, kind, info):
+        """Called by the Track (on the worker thread) when something goes wrong on the layout."""
+        if kind != 'sensor_timeout' or not self.lock_on_sensor_timeout:
+            return
+        dropped = self._drop_queued()
+        with self._cond:
+            busy = self._busy or {}
+        script = busy.get('name') or busy.get('label')
+        sensor = info.get('sensor')
+        reason = 'sensor %s timed out' % sensor if sensor is not None else 'a sensor timed out'
+        if script:
+            reason += ' while running %s' % script
+        self.lock_remote_starts(reason, by='MoRaPi', sensor=sensor, script=script)
+        if dropped:
+            self.log('! %d queued program(s) dropped' % dropped)
+
     # ---- commands --------------------------------------------------------
-    def submit(self, cmd_list, label, script=None, name=None):
+    def submit(self, cmd_list, label, script=None, name=None, manual=False):
         """Validate and queue a program. Returns (errors, job_id); job_id is None on errors.
 
-        script/name: the script text and file name, shown in the dashboard while it runs."""
+        script/name: the script text and file name, shown in the dashboard while it runs.
+        manual: a single hand-control command (speed, stop, point, track); these are
+        allowed while remote starts are locked."""
+        locked = None if manual else self._locked_error()
+        if locked:
+            return [locked], None
         errors = self._validator.verify_program(cmd_list)
         if errors:
             return errors, None
@@ -324,12 +425,12 @@ class TrackController(object):
                 if not self.closed:
                     self.log('! Unable to read the track state: ' + msg)
             return {'ok': False, 'error': msg, 'name': self.track.name, 'mock': self.mock_factory is not None,
-                    'server_time': time.time(), 'version': self.version}
+                    'server_time': time.time(), 'version': self.version, 'remote_lock': self.remote_lock}
 
     def _snapshot(self):
         t = self.track
         state = {'ok': t.is_ok() and not self.closed, 'name': t.name, 'mock': self.mock_factory is not None,
-                 'server_time': time.time(), 'version': self.version}
+                 'server_time': time.time(), 'version': self.version, 'remote_lock': self.remote_lock}
         if not state['ok']:
             return state
         try:

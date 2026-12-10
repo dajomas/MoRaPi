@@ -78,6 +78,8 @@ def process_args(dargs, argv=None):
     parser.add_argument('--daemon', dest='daemon', action='store_true', default=dargs['daemon'], help='Run in the background (only with --function web). Output goes to --log-file')
     parser.add_argument('--log-file', dest='log_file', type=str, default=dargs['log_file'], help=f"Log file for --daemon (default: {dargs['log_file']} in the MoRaPi folder)")
     parser.add_argument('--pid-file', dest='pid_file', type=str, default=dargs['pid_file'], help=f"PID file for --daemon and --stop-daemon (default: {dargs['pid_file']} in the MoRaPi folder)")
+    parser.add_argument('--state-file', dest='state_file', type=str, default=dargs['state_file'], help=f"File that keeps the remote starts lock across restarts (default: {dargs['state_file']} in the MoRaPi folder)")
+    parser.add_argument('--lock-on-sensor-timeout', dest='lock_on_sensor_timeout', action=argparse.BooleanOptionalAction, default=dargs['lock_on_sensor_timeout'], help='Lock remote starts of programs and scripts (web, API, MQTT, CLI) when a sensor times out, until they are re-enabled (default: on)')
     parser.add_argument('--stop-daemon', dest='stop_daemon', action='store_true', help='Stop a MoRaPi that runs in the background and exit')
     parser.add_argument('--scripts-dir', dest='scripts_dir', type=str, default=dargs['scripts_dir'], help=f"Folder with .scr and .yml scripts that can be run by name over HTTP and MQTT (default: {dargs['scripts_dir']})")
     parser.add_argument('--api-token', dest='api_token', type=str, default=dargs['api_token'], help='Require this token for the web API (also read from the MORAPI_API_TOKEN environment variable)')
@@ -163,7 +165,8 @@ def run_function(args, t, mock_factory):
         serve(t, host=args.web_host, port=args.web_port, debug=debug, mock_factory=mock_factory,
               scripts_dir=args.scripts_dir,
               api_token=args.api_token or os.environ.get('MORAPI_API_TOKEN'),
-              mqtt=mqtt)
+              mqtt=mqtt, state_file=args.state_path,
+              lock_on_sensor_timeout=args.lock_on_sensor_timeout)
     return 0
 
 
@@ -188,6 +191,8 @@ def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     log_file = os.path.join(here, os.path.expanduser(args.log_file))
     pid_file = os.path.join(here, os.path.expanduser(args.pid_file))
+    # Resolved apart from args.state_file, so --save-config keeps the path as given
+    args.state_path = os.path.join(here, os.path.expanduser(args.state_file)) if args.state_file else None
     if args.stop_daemon:
         return daemon.stop_daemon(pid_file)
     if args.daemon:
