@@ -169,6 +169,8 @@ default_args = {
     'daemon': False,
     'log_file': 'morapi.log',
     'pid_file': 'morapi.pid',
+    'state_file': 'morapi_state.json',
+    'lock_on_sensor_timeout': True,
     'scripts_dir': 'scripts',
     'api_token': None,
     'mqtt_host': None,

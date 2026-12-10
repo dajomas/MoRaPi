@@ -53,6 +53,7 @@ SAVED_SETTINGS = [
     'tracks', 'track_names', 'sensor_pins', 'sensor_bounce_time', 'sensor_holdoff', 'sensor_timeout',
     'point_pins', 'servos', 'debug',
     'web_host', 'web_port', 'scripts_dir', 'api_token', 'log_file', 'pid_file',
+    'state_file', 'lock_on_sensor_timeout',
     'mqtt_host', 'mqtt_port', 'mqtt_username', 'mqtt_password', 'mqtt_prefix',
     'mqtt_discovery_prefix', 'mqtt_tls',
 ]

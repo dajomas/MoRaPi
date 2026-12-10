@@ -156,6 +156,7 @@ class Track:
         self._speed_observers = []
         self._direction_observers = []
         self._sensor_observers = []
+        self._fault_observers = []
 
         # Locking: _motion_lock serialises commands, _io_lock guards motor writes,
         # _abort_lock guards the abort generation counter.
@@ -673,6 +674,18 @@ class Track:
 
     bind_sensor = bind_sensors
 
+    def bind_faults(self, callback):
+        """callback(kind, info) is called when something goes wrong on the layout,
+        such as kind 'sensor_timeout' with info {'sensor': nr}."""
+        self._fault_observers.append(callback)
+
+    def _notify_fault(self, kind, **info):
+        for callback in self._fault_observers:
+            try:
+                callback(kind, info)
+            except Exception as err:   # an observer must never break the stop that follows
+                self._log(f'! Fault observer failed: {err!r}', 0)
+
     def bind_speed(self, callback):
         self._speed_observers.append(callback)
 
@@ -784,6 +797,7 @@ class Track:
         all_tracks = self._parallel > 0
         self._log('! Sensor not reached in time: emergency stop' + (' of all tracks' if all_tracks else ''), 0)
         self.abort(all_tracks=all_tracks)
+        self._notify_fault('sensor_timeout', sensor=self._check_index(sensor_nr, len(self._sensors), 'sensor'))
         return False
 
     @_abortable
@@ -797,9 +811,11 @@ class Track:
         """
         if self._wait_for_sensor(sensor_nr, count, timeout):
             return True
-        if self._check_index(sensor_nr, len(self._sensors), 'sensor') is not None:
+        nr = self._check_index(sensor_nr, len(self._sensors), 'sensor')
+        if nr is not None:
             self._log('! Sensor not reached in time: emergency stop of all tracks', 0)
             self.abort(all_tracks=True)
+            self._notify_fault('sensor_timeout', sensor=nr)
         return False
 
     def _wait_for_sensor(self, sensor_nr, count, timeout):

@@ -48,6 +48,8 @@ const example = `# order command options...
 function started(what) { notify(`${what} started`, 'info') }
 
 const running = computed(() => store.state.busy)
+const locked = computed(() => !!store.state.remote_lock)
+const lockedTitle = 'Starting scripts is locked. Re-enable it in the banner at the top.'
 const sections = computed(() => store.state.sections || [])
 const stateText = { waiting: 'not started', running: 'running', done: 'done', failed: 'failed', stopped: 'stopped', interrupted: 'stopped' }
 const stopping = ref(false)
@@ -167,7 +169,7 @@ function download() {
         <option v-if="!store.scripts.length" value="">No scripts saved on the Pi yet</option>
         <option v-for="s in store.scripts" :key="s" :value="s">{{ s }}</option>
       </select>
-      <button class="primary" :disabled="!selected" @click="runSelected">▶ Run</button>
+      <button class="primary" :disabled="!selected || locked" :title="locked ? lockedTitle : ''" @click="runSelected">▶ Run</button>
       <button :disabled="!selected" title="Open in the editor" @click="openSelected">Open</button>
     </div>
 
@@ -177,7 +179,7 @@ function download() {
       <li v-for="(e, i) in errors" :key="i">{{ /^\d+:/.test(e) ? 'Line ' + e : e }}</li>
     </ul>
     <div class="row">
-      <button class="primary" :disabled="!script.trim()" @click="runEditor">▶ Run editor</button>
+      <button class="primary" :disabled="!script.trim() || locked" :title="locked ? lockedTitle : ''" @click="runEditor">▶ Run editor</button>
       <input v-model="name" class="name mono" placeholder="name" aria-label="Script name" />
       <button :disabled="!script.trim() || !name.trim()" title="Save in the scripts folder on the Pi" @click="saveToPi">Save to Pi</button>
       <button v-if="beforeConvert !== null" class="ghost small" title="Put the .scr script back" @click="undoConvert">Undo convert</button>

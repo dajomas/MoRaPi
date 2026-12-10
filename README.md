@@ -134,6 +134,21 @@ While `model_track.py -f web` is running, scripts can be started from outside. P
 
 `python3 model_track.py -f web --daemon` starts the web server in the background and returns to the prompt. Output goes to `morapi.log` and the process ID to `morapi.pid`, both in the MoRaPi folder (change with `--log-file` and `--pid-file`). Stop it with `python3 model_track.py --stop-daemon`, which stops the trains first. `--daemon` only works with `-f web`.
 
+To restart a MoRaPi that runs in the background with a config file, use `./restart_morapi.sh` (it uses `christmas.yml`, or the config file you give it: `./restart_morapi.sh main.yml`). It runs `model_track.py --stop-daemon` and then `model_track.py --config <file>`, with `.venv/bin/python3` when there is a `.venv`.
+
+### Locking remote starts after a sensor timeout
+
+When a sensor isn't reached in time (`sensor_timeout`) a train is probably stuck or derailed. MoRaPi then stops the tracks, drops any queued programs and **locks remote starts**: scripts and programs from the dashboard, the HTTP API, MQTT/Home Assistant and `morapi_cli.py` (so also cron) are refused until you re-enable them. Stop, emergency stop, the throttle, points and switching tracks keep working, so you can move a train by hand.
+
+The lock is saved in `morapi_state.json` in the MoRaPi folder (change with `--state-file`), so it stays after a restart or power cut. Re-enable starts in any of these ways:
+
+* the **Re-enable** button in the red banner on the dashboard (the 🔓/🔒 button in the header locks and unlocks by hand),
+* `morapi_cli.py unlock` (and `morapi_cli.py lock --reason "track work"` to lock),
+* `POST /api/remote-starts` with `{"enabled": true}` (or `false` to lock),
+* the "Remote starts" switch in Home Assistant, or `ON`/`OFF` to `<base>/remote_starts/set` over MQTT.
+
+Turn the automatic lock off with `lock_on_sensor_timeout: false` in the config file (or `--no-lock-on-sensor-timeout`).
+
 ### Command line and cron
 
 `morapi_cli.py` only needs Python, so it also works from another machine:
@@ -170,6 +185,7 @@ All endpoints are under `/api/`. When a token is set, send `Authorization: Beare
 | POST | `/api/stop` | Cancel running and queued programs and slow every track the program used down to a stop. With `{"after_step": true}` the current step finishes first |
 | POST | `/api/estop` | Emergency stop |
 | POST | `/api/speed`, `/api/track`, `/api/point` | Throttle, switch track, set or toggle a point |
+| GET / POST | `/api/remote-starts` | Remote starts lock: `{"enabled": false}` locks, `{"enabled": true}` re-enables (see above) |
 
 For example: `curl -X POST -H "Authorization: Bearer secret" http://pi:5000/api/scripts/demo/run`
 
@@ -180,6 +196,7 @@ For example: `curl -X POST -H "Authorization: Bearer secret" http://pi:5000/api/
 * a **Script** dropdown and a **Run script** button,
 * **Stop**, **Stop after step** and **Emergency stop** buttons,
 * a **Speed** slider and a switch per **point**,
+* a **Remote starts** switch: off after a sensor timeout, turn it on to allow scripts again,
 * **Direction**, **Active track**, **Running** and **Busy** sensors.
 
 The topics live under `morapi/<track name>/` (change the prefix with `--mqtt-prefix`):
@@ -191,6 +208,7 @@ The topics live under `morapi/<track name>/` (change the prefix with `--mqtt-pre
 | `.../finish` | anything: finish the current step, then stop |
 | `.../speed/set` | 0–100 |
 | `.../point/<n>/set` | `ON`, `OFF` or `TOGGLE` |
+| `.../remote_starts/set` | `ON` re-enables starting scripts, `OFF` locks them |
 | `.../state` | JSON state (retained) |
 | `.../result` | `{"ok": ..., "errors": [...]}` after each command |
 | `.../status` | `online` / `offline` |

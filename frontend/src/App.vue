@@ -19,6 +19,17 @@ const myBuild = (import.meta.url.match(/assets\/(index-[^/?#]+\.js)/) || [])[1]
 const stale = computed(() => myBuild && ver.value.ui && ver.value.ui !== myBuild)
 const reload = () => window.location.reload()
 
+// Remote starts lock: set by a sensor timeout or by hand, see controller.py
+const lock = computed(() => s.value.remote_lock)
+const lockSince = computed(() => lock.value && new Date(lock.value.since * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))
+async function unlockStarts() {
+  if (window.confirm('Re-enable starting scripts?\n\nCheck the layout first: ' + lock.value.reason + '.')) await api.remoteStarts(true)
+}
+async function toggleLock() {
+  if (lock.value) await unlockStarts()
+  else await api.remoteStarts(false, 'locked on the dashboard')
+}
+
 function onKey(ev) {
   const tag = ev.target.tagName
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
@@ -63,6 +74,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <span v-if="s.busy" class="pill busy"><i></i>{{ s.busy }}<template v-if="s.queued"> +{{ s.queued }} queued</template>
         <button class="pillstop" title="Stop the program and slow down to a stop" @click="api.stop()">■ Stop</button>
       </span>
+      <button class="ghost small lockbtn" :class="{ locked: lock }" @click="toggleLock"
+              :title="lock ? 'Starting scripts is locked: click to re-enable' : 'Lock: refuse to start scripts (web, API, MQTT, CLI) until re-enabled'">
+        {{ lock ? '🔒 Starts locked' : '🔓' }}
+      </button>
       <span v-if="pendingKey === 'p'" class="pill">Point number?</span>
       <button class="ghost small" title="Keyboard shortcuts (?)" @click="showKeys = !showKeys">⌨</button>
     </div>
@@ -84,6 +99,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div v-if="stale" class="banner update">
     MoRaPi has been updated since this page was opened.
     <button class="small primary" @click="reload">Reload</button>
+  </div>
+
+  <div v-if="lock" class="banner lock">
+    <div>
+      <b>Starting scripts is locked</b>: {{ lock.reason }}, {{ lockSince }}<template v-if="lock.by !== 'MoRaPi'"> (by {{ lock.by }})</template>.
+      <div class="muted small-txt">Scripts from the dashboard, API, MQTT and cron are refused until you re-enable them. Stop, speed and points still work.</div>
+    </div>
+    <button class="small primary" @click="unlockStarts">Re-enable</button>
   </div>
 
   <div v-if="store.connected && !s.ok" class="banner">
@@ -125,6 +148,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   font-size: .72rem; color: var(--muted); padding: .15rem .5rem; border: 1px solid var(--border);
   border-radius: 999px; margin-left: .3rem; align-self: center; white-space: nowrap;
 }
+.banner.lock { display: flex; align-items: center; gap: 1rem; justify-content: space-between; }
+.banner.lock .small-txt { font-size: .8rem; margin-top: .2rem; }
+.lockbtn.locked { color: var(--danger); border-color: var(--danger); }
 .banner.update { background: rgba(76, 154, 255, .12); border-color: rgba(76, 154, 255, .45); display: flex; align-items: center; gap: 1rem; }
 .title { font-weight: 700; font-size: 1.15rem; letter-spacing: .02em; }
 .sub { font-size: .8rem; }
